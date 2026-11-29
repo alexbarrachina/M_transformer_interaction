@@ -115,11 +115,13 @@ def generate(model, real: torch.Tensor, style: torch.Tensor, style_mask: torch.T
 
 
 @torch.inference_mode()
-def judge_log_probability(judge, pitch: torch.Tensor, style: torch.Tensor, style_mask: torch.Tensor) -> np.ndarray:
-    """Mean log-probability per piece [P] that the judge, holding the joker, gives the last GENERATED notes of pitch."""
+def judge_log_probability(judge, pitch: torch.Tensor, style: torch.Tensor, style_mask: torch.Tensor,
+                          generated: int = GENERATED) -> np.ndarray:
+    """Mean log-probability per piece [P] that the judge, holding the joker, gives the last `generated` notes of pitch
+    [P, CONTEXT + generated]. test/button_register_push.py passes its own number of generated notes (2026-11-28)."""
     button = mode_buttons(judge, pitch, CONTEXT, 'joker')  # primer encoded alone, joker on the generated notes
     passage = torch.arange(len(pitch), device=pitch.device)
-    logits = last_logits(judge, pitch, button, style, style_mask, passage, GENERATED)
+    logits = last_logits(judge, pitch, button, style, style_mask, passage, generated)
     return F.log_softmax(logits, -1).gather(-1, pitch[:, CONTEXT:, None])[..., 0].mean(-1).cpu().numpy()
 
 

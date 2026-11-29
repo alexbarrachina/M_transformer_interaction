@@ -779,6 +779,36 @@ def load_model(model_name='default',
                 attn_flash = True
             ),
         )
+    elif cfg['model_type'] == 'AE_style_combined':
+        # 2026-11-28, docs/2026-11-28_Combined_conditioning_training_plan.md, step 2: buttons, the joker and fine
+        # arrows per note, and a flag on the notes of the arrow and joker hand.
+        mpt_model = AE_style_combined(
+            cfg = cfg,
+            decoder = Decoder_no_dtime_style_combined(
+                max_seq_len = cfg['seq_len'],
+                dim = cfg['emb_dim'],
+                depth = cfg['num_layers'],
+                heads = cfg['heads'],
+                rotary_pos_emb = True,
+                attn_flash = True
+            ),
+            encoder = Encoder_no_dtime(
+                max_seq_len = cfg['seq_len'],
+                dim = cfg['emb_dim'],
+                depth = cfg['num_layers'],
+                heads = cfg['heads'],
+                rotary_pos_emb = True,
+                attn_flash = True
+            ),
+            style_encoder = StyleEncoder(
+                max_seq_len = cfg.get('style_seq_len', 256),
+                dim = cfg['emb_dim'],
+                depth = cfg.get('style_encoder_depth', 4),
+                heads = cfg['heads'],
+                rotary_pos_emb = True,
+                attn_flash = True
+            ),
+        )
     elif cfg['model_type'] == 'AE_style_jokerParam_chords':
         # Frozen AE_style_jokerParam plus the chord (and optional change) FiLM of D_Chord_Joker.
         mpt_model = AE_style_jokerParam_chords(

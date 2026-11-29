@@ -126,12 +126,18 @@ train_and_test_ratio = 0.8 # 80% for training, 20% for testing
 #   ALL_NOTE_CHANNELS : keep exactly the four note channels MIDI 1, 2, 11 and 12 (pickle 0, 1,
 #       10, 11) plus the harmony channels, and nothing else. A stray channel in a MIDI file is
 #       still dropped, which ALL_CHANNELS would not do.
+#   NOTE_CHANNELS_ONLY : the same four note channels and nothing else: the chord tones are
+#       dropped and every text marker (keys, tension, romans) is ignored, so no harmony event
+#       of any kind reaches the pickle.
 MELODY_ONLY = 0 # melody only (harmony not used for dtime)
 ACCOMP_ONLY = 1 # accompaniment only (harmony not used for dtime)
 MELODY_AND_ACCOMP = 2 # melody and accompaniment (harmony not used for dtime)
 MELODY_AND_ACCOMP_NOT_HARMONY = 3 # melody, accompaniment. Not harmony no chords
 ALL_CHANNELS = 4 # we will use all channels in the pickle (harmony not used for dtime)
 ALL_NOTE_CHANNELS = 5 # MIDI channels 1, 2, 11, 12 + harmony (harmony not used for dtime)
+NOTE_CHANNELS_ONLY = 6 # MIDI channels 1, 2, 11, 12 only: no chords, no marker events
+
+NOTE_CHANNELS = (MELODY_CHANNEL, MELODY_CHORDS_CHANNEL, ACCOMP_CHANNEL, EXTRA_ACCOMP_CHANNEL)
 
 useful_channels = ALL_NOTE_CHANNELS
 
@@ -183,12 +189,25 @@ tension_histogram = [0] * NUM_TENSION_LEVELS
 #                   chord tones in root position on MIDI channel 5 (mido 4) instead of the java
 #                   chords, and only 'home:' / 'key:' / 'change key:' markers (RNBert local keys,
 #                   all_key_tension home key) -> giantmidi_full_w_chords_*.pickle. No tension events.
-DATASET = 'rnbert_chords'
+#   'sel_segmented' joker / arrows training: notes only (MIDI channels 1 2 11 12), no chords, no keys.
+#                   train: every hand-segmented file of sel_chan_segmented_with_chords
+#                   test : test_file_count files of all_key_rnbert whose recording is not in train
+#                   -> giantmidi_sel_segmented_*.pickle (+ _test_files.txt, the test file names)
+DATASET = 'sel_segmented'
 
 # dataset_addr = "./Samples"  # when testing
 # dataset_addr = "../../../DataSets/MIDI/giantMIDI/all_roman"   # legacy: misaligned, 2x/4x slow
 # Output file names (written to ./Training-Data/<output_name>_train.pickle / _test.pickle)
-if DATASET == 'rnbert_chords':
+test_addr = None  # a folder here -> the test pickle comes from it, not from a random split
+if DATASET == 'sel_segmented':
+    dataset_addr = "../../../DataSets/MIDI/giantMIDI/sel_chan_segmented_with_chords"
+    test_addr = "../../../DataSets/MIDI/giantMIDI/all_key_rnbert"
+    test_file_count = 300
+    test_seed = 0  # fixed, so every run picks the same test files
+    output_name = 'giantmidi_sel_segmented'
+    useful_channels = NOTE_CHANNELS_ONLY
+    KEY_TENSION_ONLY = False  # the sel files have no 'home:' / 'tension:' markers
+elif DATASET == 'rnbert_chords':
     dataset_addr = "../../../DataSets/MIDI/giantMIDI/all_key_rnbert"
     output_name = 'giantmidi_full_w_chords'
     # RNBert chord tones are on MIDI channel 5 (mido 4), which already is CHORDS_CHANNEL.
@@ -283,12 +302,31 @@ else:
     print('Randomizing file list...')
     random.shuffle(filez)
 
+# Explicit test set: files whose recording is not in the training folder. The recording is the
+# YouTube id that ends every GiantMIDI name ('Composer, Title, <id>.midi' / '<id>_rnbert.mid').
+# Only its 11 characters are compared: the sel segments add a suffix ('<id>_b', '<id> 1'), and
+# one recording can appear under several composers or titles.
+def youtube_id(path):
+    return os.path.splitext(os.path.basename(path))[0].rsplit(', ', 1)[-1][:11]
+
+test_filez = []
+if test_addr:
+    train_ids = {youtube_id(f) for f in filez}
+    test_filez = sorted(os.path.join(test_addr, f) for f in os.listdir(test_addr)
+                        if f.endswith('.mid') and youtube_id(f) not in train_ids)
+    random.Random(test_seed).shuffle(test_filez)
+    print(f'Test candidates: {len(test_filez)} files whose recording is not in the training folder')
+test_set = set(test_filez)
+test_files_written = []
+
 
 #===================================================================================================
 # MAIN LOOP: one MIDI file -> one piece in the pickle
 #===================================================================================================
 print('Processing MIDI files. Please wait...')
-for f in tqdm(filez[:int(len(filez) * dataset_ratio)]):
+for f in tqdm(filez[:int(len(filez) * dataset_ratio)] + test_filez):
+    if f in test_set and len(test_files_written) == test_file_count:
+        break  # the test candidates come last, and enough of them were written
     try:
         fn = os.path.basename(f)
         fn1 = fn.split('.')[0]
@@ -311,7 +349,7 @@ for f in tqdm(filez[:int(len(filez) * dataset_ratio)]):
             for event in score[itrack]:
                 if event[0] == 'note' and event[3] != 9: # skip percussion notes
                     events_matrix.append(event)
-                elif event[0] in ('marker', 'text_event', 'lyric', 'cue_point'):
+                elif event[0] in ('marker', 'text_event', 'lyric', 'cue_point') and useful_channels != NOTE_CHANNELS_ONLY:
                     # Chord-name + harmonic-function labels are carried as text meta-events.
                     raw = event[2]
                     try:
@@ -395,6 +433,8 @@ for f in tqdm(filez[:int(len(filez) * dataset_ratio)]):
             filtered_events_matrix = [e for e in events_matrix if e[3] in (
                 MELODY_CHANNEL, MELODY_CHORDS_CHANNEL, ACCOMP_CHANNEL, EXTRA_ACCOMP_CHANNEL,
                 HARMONY_CHANNEL, CHORDS_CHANNEL)]
+          elif useful_channels == NOTE_CHANNELS_ONLY:
+            filtered_events_matrix = [e for e in events_matrix if e[3] in NOTE_CHANNELS]
           else:
             filtered_events_matrix = events_matrix
 
@@ -408,7 +448,7 @@ for f in tqdm(filez[:int(len(filez) * dataset_ratio)]):
               e[2] = dur2quant(e[2])
 
           # Determine if this file goes to train or test
-          is_train = random.random() < train_and_test_ratio
+          is_train = (f not in test_set) if test_addr else random.random() < train_and_test_ratio
           target_data = train_data1 if is_train else test_data1
 
           # Intro/Zero seq (5 tokens) - no offsets, raw values. Marks the start of a piece.
@@ -582,6 +622,8 @@ for f in tqdm(filez[:int(len(filez) * dataset_ratio)]):
 
           files_count += 1
           key_tension_files += is_key_tension
+          if f in test_set:
+              test_files_written.append(f)
 
     except KeyboardInterrupt:
         print('Quitting...')
@@ -622,6 +664,12 @@ if KEY_TENSION_ONLY:
         if any(unexpected.values()):
             raise SystemExit(f'ABORTED, nothing saved: unexpected channels in the RNBert pickle: {unexpected}')
         print('RNBert guard OK: notes, chan 4 chords, chan 120 chord starts, chan 121 key, chan 124 home key only.')
+if useful_channels == NOTE_CHANNELS_ONLY:
+    unexpected = {split: {c: n for c, n in counts.items() if c not in NOTE_CHANNELS}
+                  for split, counts in census.items()}
+    if any(unexpected.values()):
+        raise SystemExit(f'ABORTED, nothing saved: non-note channels in the notes-only pickle: {unexpected}')
+    print('Notes-only guard OK: chan 0, 1, 10, 11 only.')
 print('=' * 70)
 
 #===================================================================================================
@@ -636,12 +684,16 @@ print(f'{len(train_data1)} tokens ({len(train_data1)//5} notes)')
 print('=' * 70)
 
 # Save test data
-if train_and_test_ratio < 1.:
+if train_and_test_ratio < 1. or test_addr:
     print('Saving test data...')
     output_path = './Training-Data/' + output_name + '_test'
     Any_Pickle_File_Writer(test_data1, output_path)
     print(f'Test data saved to {output_path}.pickle')
     print(f'{len(test_data1)} tokens ({len(test_data1)//5} notes)')
+    if test_addr:
+        with open(output_path + '_files.txt', 'w') as fl:
+            fl.write(''.join(os.path.basename(f) + '\n' for f in test_files_written))
+        print(f'{len(test_files_written)} test files (of {test_file_count} wanted) listed in {output_path}_files.txt')
     print('=' * 70)
 
 #===================================================================================================

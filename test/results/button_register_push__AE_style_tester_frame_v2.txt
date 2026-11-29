@@ -1,0 +1,71 @@
+################################################################
+Date: 2026-11-28 14:50  Commit: d0d6630  Uncommitted files: 23
+Reference: AE_style_tester_frame_v2 (AE_style_tester_frame_v2_best_308_eps_2163_steps_0.4553_val_loss.pth)
+New: AE_style_tester_frame_v2 (AE_style_tester_frame_v2_best_308_eps_2163_steps_0.4553_val_loss.pth)
+Judge without buttons: AE_style_jokerParam_tester_v2 (AE_style_jokerParam_tester_v2_10_eps_4697_steps_1.1264_loss_0.9737_val_loss_0.8672_acc.pth), joker held  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, the first 20 of the 60 shared moments (343 usable pieces, 371 in the file), seed 1729. Primer and window 128 notes, 24 presses, temperature 1. Cycles for 19 buttons, 6 times each: top 16 17 18 17; middle 8 9 10 9; bottom 2 1 0 1.
+Running time: 69 s
+
+Means over passages. Rate: slope of the generated pitches, semitones per press.
+Measure                                                   Reference      New  New minus reference
+top buttons, rate, semitones per press                         0.26     0.26                +0.00
+middle buttons, rate, semitones per press                     -0.02    -0.02                +0.00
+bottom buttons, rate, semitones per press                     -0.42    -0.42                +0.00
+push up (top minus middle), semitones per press                0.28     0.28                +0.00
+push down (middle minus bottom), semitones per press           0.40     0.40                +0.00
+top buttons, notes at pitch 100 or higher, %                   0.42     0.42                +0.00
+bottom buttons, notes at pitch 28 or lower, %                 10.83    10.83                +0.00
+top buttons, judge probability per note, %                     7.69     7.69                +0.00
+middle buttons, judge probability per note, %                 10.24    10.24                +0.00
+bottom buttons, judge probability per note, %                  4.31     4.31                +0.00
+
+Exploratory, median over passages of the mean pitch in each quarter of the run (6 presses):
+  top     reference   81.7  86.0  87.2  87.9
+  top     new         81.7  86.0  87.2  87.9
+  middle  reference   61.4  62.2  61.2  62.1
+  middle  new         61.4  62.2  61.2  62.1
+  bottom  reference   41.7  35.5  35.2  33.0
+  bottom  new         41.7  35.5  35.2  33.0
+
+Claim 1, push up (top minus middle buttons), new model: +0.28 semitones per press, an octave in 43 presses, 95 % range +0.17 to +0.39, p = 4.0e-04; in the asked direction in 17 of 20 passages, inside the target in 1. Refuted, too slow (target 0.8 to 1.0).
+  Exploratory, same push, new minus reference: +0.00 semitones per press, 95 % range +0.00 to +0.00, larger in 0 of 20 passages.
+Claim 2, push down (middle minus bottom buttons), new model: +0.40 semitones per press, an octave in 30 presses, 95 % range +0.27 to +0.52, p = 1.0e-04; in the asked direction in 18 of 20 passages, inside the target in 2. Refuted, too slow (target 0.8 to 1.0).
+  Exploratory, same push, new minus reference: +0.00 semitones per press, 95 % range +0.00 to +0.00, larger in 0 of 20 passages.
+Check run, the same preset in both roles: largest difference over all measures and passages = 0 (must be 0).
+Result: claim 1 refuted, too slow, claim 2 refuted, too slow.
+
+################################################################
+Date: 2026-11-28 14:51  Commit: d0d6630  Uncommitted files: 24
+Reference: AE_style_tester_v2 (AE_style_tester_v2_150_eps_1057_steps_0.6277_loss_0.8724_acc.pth)
+New: AE_style_tester_frame_v2 (AE_style_tester_frame_v2_best_308_eps_2163_steps_0.4553_val_loss.pth)
+Judge without buttons: AE_style_jokerParam_tester_v2 (AE_style_jokerParam_tester_v2_10_eps_4697_steps_1.1264_loss_0.9737_val_loss_0.8672_acc.pth), joker held  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, the first 20 of the 60 shared moments (343 usable pieces, 371 in the file), seed 1729. Primer and window 128 notes, 24 presses, temperature 1. Cycles for 19 buttons, 6 times each: top 16 17 18 17; middle 8 9 10 9; bottom 2 1 0 1.
+Running time: 66 s
+
+Means over passages. Rate: slope of the generated pitches, semitones per press.
+Measure                                                   Reference      New  New minus reference
+top buttons, rate, semitones per press                         0.12     0.26                +0.14
+middle buttons, rate, semitones per press                      0.04    -0.02                -0.06
+bottom buttons, rate, semitones per press                     -0.01    -0.42                -0.41
+push up (top minus middle), semitones per press                0.08     0.28                +0.20
+push down (middle minus bottom), semitones per press           0.05     0.40                +0.35
+top buttons, notes at pitch 100 or higher, %                   0.62     0.42                -0.21
+bottom buttons, notes at pitch 28 or lower, %                  2.29    10.83                +8.54
+top buttons, judge probability per note, %                    11.89     7.69                -4.20
+middle buttons, judge probability per note, %                 12.22    10.24                -1.98
+bottom buttons, judge probability per note, %                  7.98     4.31                -3.67
+
+Exploratory, median over passages of the mean pitch in each quarter of the run (6 presses):
+  top     reference   85.3  87.9  87.5  88.3
+  top     new         81.7  86.0  87.2  87.9
+  middle  reference   67.9  68.8  68.2  69.0
+  middle  new         61.4  62.2  61.2  62.1
+  bottom  reference   43.1  39.8  41.8  42.7
+  bottom  new         41.7  35.5  35.2  33.0
+
+Claim 1, push up (top minus middle buttons), new model: +0.28 semitones per press, an octave in 43 presses, 95 % range +0.17 to +0.39, p = 4.0e-04; in the asked direction in 17 of 20 passages, inside the target in 1. Refuted, too slow (target 0.8 to 1.0).
+  Exploratory, same push, new minus reference: +0.20 semitones per press, 95 % range +0.07 to +0.33, larger in 15 of 20 passages.
+Claim 2, push down (middle minus bottom buttons), new model: +0.40 semitones per press, an octave in 30 presses, 95 % range +0.27 to +0.52, p = 1.0e-04; in the asked direction in 18 of 20 passages, inside the target in 2. Refuted, too slow (target 0.8 to 1.0).
+  Exploratory, same push, new minus reference: +0.35 semitones per press, 95 % range +0.21 to +0.47, larger in 18 of 20 passages.
+Result: claim 1 refuted, too slow, claim 2 refuted, too slow.
+

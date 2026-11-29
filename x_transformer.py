@@ -12319,6 +12319,180 @@ class AE_style_jokerParam(AE_style):
         return next_token.item(), intermediates
 
 
+# 2026-11-28, combined model: the fine arrows of AE_melody_w_coarse_arrows. Arrow a is the step in semitones from its
+# reference note: 0: -8 or less, 1: -7 to -3, 2: -2 to -1, 3: 0, 4: 1 to 2, 5: 3 to 7, 6: 8 or more.
+FINE_ARROW_STARTS = (-7, -2, 0, 1, 3, 8)  # the lowest step of arrows 1 to 6
+NUM_FINE_ARROWS = len(FINE_ARROW_STARTS) + 1
+
+
+def fine_arrow(step: Tensor) -> Tensor:
+    """Fine arrow 0-6 of every step in semitones, an integer tensor of any shape."""
+    return torch.bucketize(step, step.new_tensor(FINE_ARROW_STARTS), right=True)
+
+
+class Decoder_no_dtime_style_combined(Decoder_no_dtime_style_jokerParam):
+    """Style decoder of the combined model (docs/2026-11-28_Combined_conditioning_training_plan.md, step 2).
+
+    Each predicted note has one control: a button (the base's scalar in [-1, 1]), the joker (scalar 0 plus
+    joker_mode) or a fine arrow 0-6 (scalar 0 plus its row of arrow_mode). Each note already played that came from
+    the arrow and joker hand also adds melody_flag_mode to its pitch embedding. The new parameters start at zero, so
+    on button notes the decoder starts exactly as its base, and joker and arrow notes start as button 9 (scalar 0).
+    """
+
+    def __init__(self, **kwargs):
+        # As joker_mode in the parent: created after the inherited init_(), so they start at exactly zero.
+        super().__init__(**kwargs)
+        self.melody_flag_mode = nn.Parameter(torch.zeros(self.emb_dim))
+        self.arrow_mode = nn.Parameter(torch.zeros(NUM_FINE_ARROWS, self.emb_dim))
+
+    def forward(
+        self,
+        past_tokens: Dict[str, Tensor],
+        style_context: Optional[Tensor] = None,
+        style_context_mask: Optional[Tensor] = None,
+        return_intermediates: bool = False,
+        mask: Optional[Tensor] = None,
+        mems: Optional[List[Tensor]] = None,
+        seq_start_pos: Optional[Tensor] = None,
+        cache: Optional[LayerIntermediates] = None,
+        **kwargs
+    ) -> Tensor:
+        """past_tokens: 'pitch' [B, T], the notes just played; 'melody_flag' [B, T], whether each came from the arrow
+        and joker hand; and the control of the next note: 'button' [B, T] scalars, 'joker_mask' [B, T] and 'arrow'
+        [B, T] (0-6, -1 for none)."""
+        pitch = self.pitch_emb(past_tokens['pitch'])
+        pitch = pitch + past_tokens['melody_flag'].to(pitch.dtype).unsqueeze(-1) * self.melody_flag_mode
+        pitch = pitch + past_tokens['joker_mask'].to(pitch.dtype).unsqueeze(-1) * self.joker_mode
+        arrow = past_tokens['arrow']
+        pitch = pitch + (arrow >= 0).to(pitch.dtype).unsqueeze(-1) * self.arrow_mode[arrow.clamp(min=0)]
+        button = past_tokens['button'].float().unsqueeze(-1)
+
+        x = self.input_proj(torch.cat([pitch, button], dim=-1))
+        x = self.emb_dropout(x)
+        x, intermediates = self.attn_layers(
+            x,
+            context=style_context,
+            context_mask=style_context_mask,
+            mask=mask,
+            mems=mems,
+            cache=cache,
+            return_hiddens=True,
+            seq_start_pos=seq_start_pos,
+            **kwargs
+        )
+        logits = self.to_logits(x)
+        if return_intermediates:
+            return logits, intermediates
+        return logits
+
+
+class AE_style_combined(AE_style_jokerParam):
+    """AE_style with a button, the joker or a fine arrow per note (docs/2026-11-28_Combined_conditioning_training_plan.md,
+    step 2). The player plays buttons with one hand, melody or accompaniment alike, and melody with arrows or the
+    joker with the other. The notes of that hand are flagged; button notes are not, whatever their channel.
+
+    An arrow is the step from its reference note: the last flagged note before it, or the note just before it when
+    none is flagged yet. Training takes 'melody' [B, T+1] (channel 0 of the chord pickles) and 'joker_mask' and
+    'arrow_mask' [B, T], aligned with the target pitches; the joker and arrows act on melody notes only. The encoder
+    and the style encoder are frozen by train_style.py.
+    """
+
+    def _augment_buttons(
+        self,
+        buttons: Tensor,
+        note_tokens: Dict[str, Tensor],
+    ) -> Tuple[Tensor, Dict[str, Tensor]]:
+        is_melody = note_tokens['melody'][:, 1:].bool()
+        no_mask = torch.zeros_like(is_melody)
+        joker_mask = note_tokens.get('joker_mask', no_mask).bool() & is_melody
+        arrow_mask = note_tokens.get('arrow_mask', no_mask).bool() & is_melody
+        hand = joker_mask | arrow_mask  # [B, T] target notes played by the arrow and joker hand
+        melody_flag = torch.cat([torch.zeros_like(hand[:, :1]), hand], dim=1)  # [B, T+1]; the first note has no control
+
+        # Reference note of every target: the last flagged note before it, else the note just before it.
+        pitch = note_tokens['pitch']
+        before = torch.arange(pitch.shape[1] - 1, device=pitch.device).expand_as(hand)  # [B, T] the note before each target
+        last_flagged = torch.where(melody_flag[:, :-1], before, -1).cummax(dim=1).values
+        reference_pitch = pitch.gather(1, torch.where(last_flagged >= 0, last_flagged, before))
+        arrow = torch.where(arrow_mask, fine_arrow(pitch[:, 1:] - reference_pitch), -1)
+
+        neutral_buttons = torch.where(hand, torch.zeros_like(buttons), buttons)
+        # reference_pitch is not a decoder input: it rides along for _additional_reconstruction_metrics.
+        return neutral_buttons, {'joker_mask': joker_mask, 'arrow': arrow, 'melody_flag': melody_flag[:, :-1],
+                                 'reference_pitch': reference_pitch}
+
+    def _additional_reconstruction_metrics(
+        self,
+        logits: Tensor,
+        target: Tensor,
+        decoder_context: Dict[str, Tensor],
+    ) -> Dict[str, Tensor]:
+        """Unweighted cross-entropy and accuracy on button, joker and arrow notes, and on arrow notes the share of
+        probability on the pitches inside the arrow's range from its reference note."""
+        joker_mask = decoder_context['joker_mask']
+        arrow = decoder_context['arrow']
+        arrow_mask = arrow >= 0
+        per_token_loss = F.cross_entropy(rearrange(logits, 'b n c -> b c n'), target, reduction='none')
+        correct = (logits.argmax(dim=-1) == target).float()
+        candidates = torch.arange(logits.shape[-1], device=logits.device)
+        in_range = fine_arrow(candidates - decoder_context['reference_pitch'].unsqueeze(-1)) == arrow.unsqueeze(-1)
+        arrow_in_range = (F.softmax(logits.float(), dim=-1) * in_range).sum(dim=-1)  # [B, T]
+
+        def masked_mean(values: Tensor, selected: Tensor) -> Tensor:
+            return (values * selected).sum() / selected.sum().clamp_min(1)
+
+        metrics = {'arrow_in_range': masked_mean(arrow_in_range, arrow_mask)}
+        for name, selected in (('button', ~(joker_mask | arrow_mask)), ('joker', joker_mask), ('arrow', arrow_mask)):
+            metrics[f'loss_recons_{name}'] = masked_mean(per_token_loss, selected)
+            metrics[f'acc_{name}'] = masked_mean(correct, selected)
+        return metrics
+
+    @torch.inference_mode()
+    def gen_pitch_token(
+        self,
+        note_tokens: Dict[str, Tensor],
+        style_context: Tensor,
+        style_context_mask: Optional[Tensor] = None,
+        temperature: float = 1.0,
+        cache: Optional[LayerIntermediates] = None,
+        logit_bias: Optional[Tensor] = None,
+    ) -> Tuple[int, LayerIntermediates]:
+        """As AE_style_jokerParam.gen_pitch_token, with one control per note in note_tokens['button'] [B, n]: buttons
+        0-18, the joker 19 (num_buttons), and the fine arrows 0-6 as 20-26 (num_buttons + 1 + arrow). The notes with
+        the joker or an arrow are the flagged notes, so no other input is needed."""
+        control = note_tokens['button']
+        joker_mask = control == self.joker_button_idx
+        arrow = torch.where(control > self.joker_button_idx, control - self.joker_button_idx - 1, -1)
+        melody_flag = control >= self.joker_button_idx
+        button_real = self.quantizer.discrete_to_real(control.clamp(max=self.joker_button_idx - 1))
+        button_real = torch.where(melody_flag, torch.zeros_like(button_real), button_real)
+        pitch = note_tokens['pitch']
+
+        if cache is not None:
+            decoder_context = {'pitch': pitch[:, -2:-1], 'melody_flag': melody_flag[:, -2:-1],
+                               'button': button_real[:, -1:], 'joker_mask': joker_mask[:, -1:], 'arrow': arrow[:, -1:]}
+        else:
+            decoder_context = {'pitch': pitch[:, :-1], 'melody_flag': melody_flag[:, :-1],
+                               'button': button_real[:, 1:], 'joker_mask': joker_mask[:, 1:], 'arrow': arrow[:, 1:]}
+
+        logits, intermediates = self.decoder(
+            decoder_context,
+            style_context=style_context,
+            style_context_mask=style_context_mask,
+            return_intermediates=True,
+            cache=cache,
+            seq_start_pos=None,
+        )
+        logits = logits[:, -1]
+        # The model's own most probable pitch [B], before logit_bias restricts it (shown by the visualizer).
+        self.last_top_pitch = logits.argmax(dim=-1)
+        if logit_bias is not None:
+            logits = logits + logit_bias.float().to(logits.device)
+        probs = F.softmax(logits / temperature, dim=-1)
+        next_token = torch.multinomial(probs, 1)
+        return next_token.item(), intermediates
+
+
 class AE_antic_style(AE_style):
     """
     Merge of AE_antic and AE_style.

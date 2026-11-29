@@ -3338,6 +3338,111 @@ MODELS_PARAMETERS['AE_style_tester_frame_v2_order'] = {
     'loss_order': 0.1,
 }
 
+# 2026-11-28, docs/2026-11-28_Combined_conditioning_training_plan.md, step 2. Two versions of one combined model that
+# differ only in their base: version A keeps AE_style_tester_v2's button map (its losses: multi-step contour, margin
+# with its spreading reward, repeated-note rule), version B keeps AE_style_tester_frame_v2's (the past-only frame loss).
+# Neither fixes the tonic on button 7. Each note gets a button, the joker or a fine arrow 0-6; the joker and arrows act
+# on melody notes (MIDI channel 1) only, as the player's second hand, in the passages of the joker recipe
+# (train_style.make_melody_control_masks). The encoder and the style encoder stay frozen, so their losses would do
+# nothing and are off: the base checkpoints carry them. As AE_style_jokerParam_tester_v2: one epoch with only the new
+# parameters, then the decoder at 0.1 times the learning rate. Data: the chord pickles of the pieces both bases trained
+# on, with their channels; validation on pieces neither trained on, which steps 3-4 keep for the chord adapters.
+# MODEL_NAME=AE_style_combined_v2 python train_style.py
+MODELS_PARAMETERS['AE_style_combined_v2'] = {
+    **MODELS_PARAMETERS['AE_style_tester_v2'],
+    'model_type': 'AE_style_combined',
+    'description': 'AE_style_tester_v2 with buttons, joker and fine arrows per note; joker and arrows on melody notes',
+    'init_from_ckpt': MODELS_PARAMETERS['AE_style_tester_v2']['ckpt_file_name'],
+    'ckpt_file_name': './save_models/AE_style_combined_v2_best_19_eps_180_steps_0.6065_val_loss.pth',
+    'loss_margin': 0.,
+    'loss_contour': 0.,
+    'loss_deviate': 0.,
+    'joker_param_warmup_epochs': 1,
+    'base_lr_multiplier': 0.1,
+    'joker_lr_multiplier': 1.0,
+    'performed_notes_only': True,  # chord pickles: chord tones, chord labels and keys are not notes
+    'dataset_train_path': ['./Training-Data/giantmidi_full_w_chords_seen_train',
+                           './Training-Data/giantmidi_full_w_chords_seen_test'],
+    'dataset_val_path': './Training-Data/giantmidi_full_w_chords_unseen_train',
+}
+
+# Version B: the same, from frame_v2's best checkpoint.
+# MODEL_NAME=AE_style_combined_frame_v2 python train_style.py
+MODELS_PARAMETERS['AE_style_combined_frame_v2'] = {
+    **MODELS_PARAMETERS['AE_style_combined_v2'],
+    'description': 'AE_style_tester_frame_v2 with buttons, joker and fine arrows per note; joker and arrows on melody notes',
+    'init_from_ckpt': MODELS_PARAMETERS['AE_style_tester_frame_v2']['ckpt_file_name'],
+    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_best_16_eps_153_steps_0.4786_val_loss.pth',
+}
+
+# 2026-11-29: the same two versions trained on the hand-segmented pickles instead (midis2pickles.py, DATASET
+# 'sel_segmented'), whose melody channel was curated by hand, so the joker and arrows learn the real melody line. The
+# pickles hold notes only, so notes_only_windows reads windows without the margin for chord events: 544 of the 734
+# pieces are long enough (302 with the margin). Validation on giantmidi_sel_segmented_test: 300 recordings the training
+# file lacks, whose melody is the automatic one of all_key_rnbert. An epoch is 3,025 windows, 24 times fewer than the
+# chord pickles' 71,726, so the warm-up takes 24 epochs: about as many updates as the one epoch planned on those.
+# MODEL_NAME=AE_style_combined_sel_v2 python train_style.py
+MODELS_PARAMETERS['AE_style_combined_sel_v2'] = {
+    **MODELS_PARAMETERS['AE_style_combined_v2'],
+    'description': 'AE_style_combined_v2 trained on the hand-segmented melody of giantmidi_sel_segmented',
+    'ckpt_file_name': './save_models/AE_style_combined_sel_v2_last_409_eps_410_steps_0.6377_val_loss.pth',
+    'dataset_train_path': './Training-Data/giantmidi_sel_segmented_train',
+    'dataset_val_path': './Training-Data/giantmidi_sel_segmented_test',
+    'notes_only_windows': True,
+    'joker_param_warmup_epochs': 24,
+}
+MODELS_PARAMETERS['AE_style_combined_sel_frame_v2'] = {
+    **MODELS_PARAMETERS['AE_style_combined_sel_v2'],
+    'description': 'AE_style_combined_frame_v2 trained on the hand-segmented melody of giantmidi_sel_segmented',
+    'init_from_ckpt': MODELS_PARAMETERS['AE_style_tester_frame_v2']['ckpt_file_name'],
+    'ckpt_file_name': './save_models/AE_style_combined_sel_frame_v2_SET_AFTER_TRAINING.pth',
+}
+
+# 2026-11-29: trained on the hand-segmented pickle alone, version A overfits, and on unseen pieces it does worse than
+# the chord-pickle run (exploratory; the plan's step 2, "First runs"). So the chord-pickle run (best epoch 19) is
+# fine-tuned on the hand-segmented pickle for a few epochs instead: all 734 curated files train, and validation stays on
+# giantmidi_sel_segmented_test, as the user chose. Its new parameters are already trained, so there is no warm-up, and
+# both learning rates are 10 times lower than in step 2: 1e-6 for the decoder and 1e-5 for the new parameters.
+# MODEL_NAME=AE_style_combined_v2_sel_finetune python train_style.py
+MODELS_PARAMETERS['AE_style_combined_v2_sel_finetune'] = {
+    **MODELS_PARAMETERS['AE_style_combined_sel_v2'],
+    'description': 'AE_style_combined_v2 (chord pickles) fine-tuned for a few epochs on the hand-segmented melody',
+    'init_from_ckpt': './save_models/AE_style_combined_v2_best_19_eps_180_steps_0.6065_val_loss.pth',
+    'ckpt_file_name': './save_models/AE_style_combined_v2_sel_finetune_SET_AFTER_TRAINING.pth',
+    'joker_param_warmup_epochs': 0,
+    'base_lr_multiplier': 0.01,
+    'joker_lr_multiplier': 0.1,
+    'epochs': 10,
+}
+
+# 2026-11-29: the curated fine-tune's validation loss only rose, so the curated windows are mixed into the chord pickles
+# instead. Every batch of 16 holds 4 windows of the hand-segmented pickle (its precise melody) and 12 of the chord
+# pickles (the buttons stay general); train_style.MixedStyleDataset. The joker recipe acts on the melody line of every
+# window, curated or automatic. An epoch is one pass over the chord-pickle windows: 5,978 batches, about 8 passes over
+# the curated file. Everything else is AE_style_combined_v2's (the user's choice): the base AE_style_tester_v2, the
+# one-epoch warm-up and the learning rates, so the curated windows are the only difference from that run. Validation as
+# that run, on giantmidi_full_w_chords_unseen_train, which no model trained on: its best score there, 0.6065, is the
+# one to beat.
+# MODEL_NAME=AE_style_combined_v2_mixed python train_style.py
+MODELS_PARAMETERS['AE_style_combined_v2_mixed'] = {
+    **MODELS_PARAMETERS['AE_style_combined_v2'],
+    'description': 'AE_style_combined_v2 trained on, in every batch, 12 chord-pickle and 4 hand-segmented windows',
+    'ckpt_file_name': './save_models/AE_style_combined_v2_mixed_SET_AFTER_TRAINING.pth',
+    'dataset_curated_path': './Training-Data/giantmidi_sel_segmented_train',
+    'curated_per_batch': 4,
+}
+
+# Version B (2026-11-30): the same mix, as AE_style_combined_frame_v2 (base AE_style_tester_frame_v2). Its best score on
+# the same validation windows, 0.4786, is the one to beat.
+# MODEL_NAME=AE_style_combined_frame_v2_mixed python train_style.py
+MODELS_PARAMETERS['AE_style_combined_frame_v2_mixed'] = {
+    **MODELS_PARAMETERS['AE_style_combined_frame_v2'],
+    'description': 'AE_style_combined_frame_v2 trained on, in every batch, 12 chord-pickle and 4 hand-segmented windows',
+    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_mixed_SET_AFTER_TRAINING.pth',
+    'dataset_curated_path': './Training-Data/giantmidi_sel_segmented_train',
+    'curated_per_batch': 4,
+}
+
 
 def detect_model_type(model):
 

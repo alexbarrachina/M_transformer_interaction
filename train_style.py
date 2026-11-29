@@ -71,10 +71,13 @@ JOKER_MAX_SPAN = 128
 # Checkpoints of the models without timing (the timing model keeps its own, checked in test/code_checks/test_timing.py).
 # After every epoch the training objective is measured on the same validation windows. One "last" file (full training
 # state, to resume) and one "best" file (weights with the lowest validation loss) are kept, both named with their epoch.
-# A new best must beat the old one by the standard error of its own validation loss (not of the run's first validation,
-# whose untrained model varies far more between windows). Training stops at the preset's 'epochs', or earlier only when
-# asked with STOP_PATIENCE=<epochs>: after that many epochs without a new best. By default it never stops early, because
-# the validation loss can rise for a while and fall again (the 20 epochs proposed on 2026-11-16 are now opt-in).
+# A new best is any lower validation loss: the windows and masks are fixed and the model is in eval mode, so the same
+# weights always give the same number. Until 2026-11-30 a new best had to beat the old one by the standard error of its
+# own validation loss; that error is mostly how hard the windows are, which both checkpoints share, so during a slow
+# decline the saved best lagged many epochs behind the lowest loss. Training stops at the preset's 'epochs', or earlier
+# only when asked with STOP_PATIENCE=<epochs>: after that many epochs without a new best. By default it never stops
+# early, because the validation loss can rise for a while and fall again (the 20 epochs proposed on 2026-11-16 are now
+# opt-in).
 VALIDATION_WINDOWS = 256
 VALIDATION_SEED = 1729
 STOP_PATIENCE_EPOCHS = int(os.environ.get('STOP_PATIENCE', '0'))  # 0: no automatic stop
@@ -303,7 +306,10 @@ def fixed_validation_batches(dataset, batch_size):
     batches = []
     for _ in range(math.ceil(VALIDATION_WINDOWS / batch_size)):
         batch = next(loader)
-        if dataset.joker_param_model:
+        if dataset.combined_model:
+            # The training mix of buttons, joker and arrows, as for the joker below.
+            batch['joker_mask'], batch['arrow_mask'] = make_melody_control_masks(batch['melody'])
+        elif dataset.joker_param_model:
             # The training mix of guided and Joker targets, so validation measures the training objective.
             batch['joker_mask'] = make_joker_training_mask(len(batch['pitch']), batch['pitch'].shape[1] - 1, 'cpu')
         batches.append(batch)
@@ -363,6 +369,31 @@ def make_joker_training_mask(batch_size, seq_len, device):
     return mask
 
 
+def make_melody_control_masks(melody):
+    """Joker and arrow masks [B, T] of the combined model (docs/2026-11-28_Combined_conditioning_training_plan.md,
+    step 2) from the melody notes melody [B, T+1] (channel 0). The modes of make_joker_training_mask, counted on the
+    melody line instead of on every note: buttons only, one passage of JOKER_MIN_SPAN to JOKER_MAX_SPAN melody notes,
+    or the whole melody line. Each passage or whole line is joker or arrows, half each. The other notes keep their
+    buttons. The masks align with target pitches (pitch[:, 1:]), not the primer pitch.
+    """
+    is_melody = melody[:, 1:].bool()
+    batch_size, device = len(is_melody), is_melody.device
+    melody_index = is_melody.long().cumsum(dim=1) - 1  # place on the melody line (of the last melody note so far)
+    melody_count = is_melody.sum(dim=1)
+
+    modes = torch.rand(batch_size, device=device)
+    mixed = (modes >= JOKER_GUIDED_FRACTION) & (modes < JOKER_GUIDED_FRACTION + JOKER_MIXED_FRACTION)
+    whole = modes >= JOKER_GUIDED_FRACTION + JOKER_MIXED_FRACTION
+
+    lengths = torch.minimum(torch.randint(JOKER_MIN_SPAN, JOKER_MAX_SPAN + 1, (batch_size,), device=device), melody_count)
+    starts = (torch.rand(batch_size, device=device) * (melody_count - lengths + 1)).long()
+    in_passage = (melody_index >= starts.unsqueeze(1)) & (melody_index < (starts + lengths).unsqueeze(1))
+    controlled = is_melody & (whole.unsqueeze(1) | (mixed.unsqueeze(1) & in_passage))
+
+    is_arrow = (torch.rand(batch_size, device=device) < 0.5).unsqueeze(1)
+    return controlled & ~is_arrow, controlled & is_arrow
+
+
 @torch.no_grad()
 def encoder_outside_percentage(model, pitch):
     """Percentage of non-padding target encoder values outside [-1, 1]."""
@@ -414,6 +445,10 @@ class StyleMusicSamplerDataset(Dataset):
     notes count, and each target window also gets 'reference_pitch' [T+1], the pitch the encoder should put
     on button tonic_button at every note (-1 when the window has no key). The key is the local key that
     covers most of the window's notes, and the octave follows pitch_reins.reference_pitches.
+
+    The combined model (AE_style_combined, 2026-11-28) also trains on chord pickles, with performed_notes_only instead
+    of loss_tonic, and each target window gets 'melody' [T+1], its notes on MELODY_CHANNEL. It is sampled as the joker
+    model: the same validation windows, and the source order of notes that start together.
     """
     def __init__(self, data, seq_len, style_seq_len, is_eval=False, cfg=None):
         super().__init__()
@@ -424,7 +459,8 @@ class StyleMusicSamplerDataset(Dataset):
         self.tokens_per_note = 5  # dtime, dur, pitch, vel, chan
         self.cfg = cfg if cfg is not None else {}
         self.is_eval = is_eval
-        self.joker_param_model = self.cfg.get('model_type') == 'AE_style_jokerParam'
+        self.combined_model = self.cfg.get('model_type') == 'AE_style_combined'
+        self.joker_param_model = self.cfg.get('model_type') == 'AE_style_jokerParam' or self.combined_model
         self.timing_enabled = self.cfg.get('timing_enabled', False)
         self.deterministic_eval = self.joker_param_model and self.is_eval
         self.tonic_reference = self.cfg.get('loss_tonic', 0) > 0
@@ -435,6 +471,12 @@ class StyleMusicSamplerDataset(Dataset):
         # Oversample factor: ~2x to account for harmony events mixed in with notes
         self.target_oversample = self.seq_len * 2
         self.style_oversample = self.style_seq_len * 2
+        self.notes_only_windows = self.cfg.get('notes_only_windows', False)
+        if self.notes_only_windows:
+            # A notes-only pickle (2026-11-29, the hand-segmented giantmidi_sel_segmented) needs no margin, so pieces
+            # of seq_len + 1 + style_seq_len notes are long enough.
+            self.target_oversample = self.seq_len + 1
+            self.style_oversample = self.style_seq_len
         min_events = self.target_oversample + self.style_oversample
 
         # Keep only pieces with enough events for both windows
@@ -458,6 +500,10 @@ class StyleMusicSamplerDataset(Dataset):
         self.all_events = self.data[:num_events * self.tokens_per_note].view(
             num_events, self.tokens_per_note
         ).long()
+        if self.notes_only_windows and not all(self._is_note(self.all_events[start:end]).all()
+                                               for start, end in self.valid_pieces):
+            # Without the margin, a window with other events would hold too few notes and be padded by repetition.
+            raise ValueError('notes_only_windows needs a pickle whose pieces hold notes only')
         if self.tonic_reference:
             self.event_keys = local_keys(self.all_events)
             print(f"  Events with a key: {(self.event_keys >= 0).float().mean().item():.1%}")
@@ -548,8 +594,9 @@ class StyleMusicSamplerDataset(Dataset):
         return target_data
 
     def _is_note(self, events):
-        """Note events of a window. Presets without loss_tonic keep the old rule: all but harmony events."""
-        if self.tonic_reference:
+        """Note events of a window. Presets without loss_tonic keep the old rule: all but harmony events.
+        performed_notes_only (2026-11-28) gives chord pickles the performed-note rule without the tonic loss."""
+        if self.tonic_reference or self.cfg.get('performed_notes_only', False):
             return performed_notes(events)
         return events[:, 4] != HARMONY_CHANNEL
 
@@ -718,11 +765,15 @@ class StyleMusicSamplerDataset(Dataset):
         if self.timing_enabled:
             pitches[note_count:] = PAD_IDX
 
-        return {
+        target = {
             'pitch': pitches,
             'harm_regime': harm_regime,
             'harm_strength': harm_strength,
         }
+        if self.combined_model:
+            # Aligned with pitches: the combined model keeps the source note order (no chord re-sorting above).
+            target['melody'] = note_events[:, 4] == MELODY_CHANNEL
+        return target
 
     # ------------------------------------------------------------------ #
     #  Style window: pitch-only (for StyleEncoder)                         #
@@ -766,11 +817,35 @@ class StyleMusicSamplerDataset(Dataset):
     def _create_dummy_target(self):
         target_len = self.seq_len + 1
         print("********** Creating dummy target sample **********")
-        return {
+        target = {
             'pitch': torch.full((target_len,), PAD_IDX if self.timing_enabled else 60, dtype=torch.long),
             'harm_regime': torch.zeros(target_len, dtype=torch.long),
             'harm_strength': torch.zeros(target_len, dtype=torch.float),
         }
+        if self.combined_model:
+            target['melody'] = torch.zeros(target_len, dtype=torch.bool)
+        return target
+
+
+class MixedStyleDataset(Dataset):
+    """Two training datasets in fixed proportions (2026-11-29, the combined model's mixed run): in every batch of
+    batch_size windows, the first curated_per_batch come from the curated dataset (hand-segmented melody) and the
+    others from the main one (the chord pickles). Training windows are drawn at random whatever the index, so the
+    index only chooses the dataset, and the loader must not shuffle. An epoch is one pass over the main windows."""
+    def __init__(self, main, curated, batch_size, curated_per_batch):
+        super().__init__()
+        self.main = main
+        self.curated = curated
+        self.batch_size = batch_size
+        self.curated_per_batch = curated_per_batch
+        self.num_batches = math.ceil(len(main) / (batch_size - curated_per_batch))
+
+    def __len__(self):
+        return self.num_batches * self.batch_size
+
+    def __getitem__(self, index):
+        dataset = self.curated if index % self.batch_size < self.curated_per_batch else self.main
+        return dataset[index]
 
 
 #==========================================================================
@@ -839,8 +914,9 @@ def _train(logger):
 
     ''' DATA '''
 
-    train_data = Any_Pickle_File_Reader(cfg['dataset_train_path'])
-    data_train = torch.Tensor(train_data)
+    # A list of paths (2026-11-28, the combined model) is read as one file: every pickle starts with a piece boundary.
+    train_paths = cfg['dataset_train_path'] if isinstance(cfg['dataset_train_path'], list) else [cfg['dataset_train_path']]
+    data_train = torch.cat([torch.Tensor(Any_Pickle_File_Reader(path)) for path in train_paths])
 
     style_seq_len = cfg.get('style_seq_len', 256)
 
@@ -848,6 +924,16 @@ def _train(logger):
     train_dataset = StyleMusicSamplerDataset(
         data_train, cfg['seq_len'], style_seq_len, cfg=cfg
     )
+    is_mixed = bool(cfg.get('dataset_curated_path'))
+    if is_mixed:
+        # The combined model's mixed run (2026-11-29): curated windows in every batch. The curated pickle holds notes only.
+        print("Building curated dataset...")
+        data_curated = torch.Tensor(Any_Pickle_File_Reader(cfg['dataset_curated_path']))
+        curated_dataset = StyleMusicSamplerDataset(
+            data_curated, cfg['seq_len'], style_seq_len, cfg={**cfg, 'notes_only_windows': True}
+        )
+        train_dataset = MixedStyleDataset(train_dataset, curated_dataset, cfg['batch_size'], cfg['curated_per_batch'])
+        print(f"Curated windows per batch: {cfg['curated_per_batch']} of {cfg['batch_size']}")
     print(f"BATCH_SIZE: {cfg['batch_size']}")
     print(f"NUM_WORKERS: {cfg['num_workers']}")
     print(f"Dataset size: {len(train_dataset)}")
@@ -855,7 +941,7 @@ def _train(logger):
         train_dataset,
         batch_size=cfg['batch_size'],
         num_workers=cfg['num_workers'],
-        shuffle=True,
+        shuffle=not is_mixed,  # the mixed dataset's index places each window in its batch
         pin_memory=pin_memory,
         persistent_workers=persistent_workers,
     )
@@ -890,20 +976,25 @@ def _train(logger):
 
     dtype = torch.bfloat16
 
-    is_joker_param_model = cfg['model_type'] == 'AE_style_jokerParam'
+    is_combined_model = cfg['model_type'] == 'AE_style_combined'
+    is_joker_param_model = cfg['model_type'] == 'AE_style_jokerParam' or is_combined_model
+    # The zero-initialised parameters a joker model adds to its base; the combined model (2026-11-28) adds three.
+    new_parameter_names = {'decoder.joker_mode'}
+    if is_combined_model:
+        new_parameter_names |= {'decoder.melody_flag_mode', 'decoder.arrow_mode'}
     if is_timing_model:
         optim = make_timing_optimizer(model)
     elif is_joker_param_model:
         joker_params = []
         inherited_params = []
         for param_name, parameter in model.named_parameters():
-            if param_name == 'decoder.joker_mode':
+            if param_name in new_parameter_names:
                 joker_params.append(parameter)
             else:
                 inherited_params.append(parameter)
-        if len(joker_params) != 1:
+        if len(joker_params) != len(new_parameter_names):
             raise RuntimeError(
-                "AE_style_jokerParam must expose exactly decoder.joker_mode; "
+                f"{cfg['model_type']} must expose exactly {sorted(new_parameter_names)}; "
                 f"found {len(joker_params)} matching parameters"
             )
         optim = torch.optim.Adam([
@@ -948,15 +1039,18 @@ def _train(logger):
         missing, unexpected = model.load_state_dict(state, strict=False)
 
         if is_joker_param_model:
-            expected_missing = {'decoder.joker_mode'}
+            # A base checkpoint lacks the new parameters. A combined checkpoint already has them trained, as the
+            # start of the curated fine-tune (2026-11-29), so then nothing may be missing.
+            expected_missing = new_parameter_names - set(state)
             if set(missing) != expected_missing or unexpected:
                 raise RuntimeError(
                     "Unsafe AE_style_v2 warm start: expected only "
                     f"{sorted(expected_missing)} to be missing and no unexpected keys; "
                     f"got missing={missing}, unexpected={unexpected}"
                 )
-            if model.decoder.joker_mode.detach().count_nonzero().item() != 0:
-                raise RuntimeError("decoder.joker_mode must remain exactly zero after warm start")
+            parameters = dict(model.named_parameters())
+            if any(parameters[name].detach().count_nonzero().item() != 0 for name in expected_missing):
+                raise RuntimeError(f"{sorted(expected_missing)} must remain exactly zero after warm start")
         print(f"Warm-started from {init_ckpt}: missing={missing}, unexpected={unexpected}")
         logger.info('Warm-started from %s: missing=%s unexpected=%s', init_ckpt, missing, unexpected)
 
@@ -1057,12 +1151,16 @@ def _train(logger):
         if is_joker_param_model and not is_timing_model:
             for param_name, parameter in model.named_parameters():
                 parameter.requires_grad = (
-                    param_name == 'decoder.joker_mode' or not joker_only_warmup
+                    param_name in new_parameter_names or not joker_only_warmup
                 )
+                if is_combined_model and not param_name.startswith('decoder.'):
+                    # The button encoder and the style encoder stay frozen (the combined plan's step 1).
+                    parameter.requires_grad = False
             if joker_only_warmup:
-                print("Joker adaptation warmup: training decoder.joker_mode only")
+                print(f"Joker adaptation warmup: training {sorted(new_parameter_names)} only")
             elif ep == int(cfg.get('joker_param_warmup_epochs', 0)):
-                print("Joint fine-tuning: inherited AE_style_v2 parameters unfrozen")
+                print("Joint fine-tuning: inherited decoder parameters unfrozen" if is_combined_model
+                      else "Joint fine-tuning: inherited AE_style_v2 parameters unfrozen")
 
         model.train()
         with tqdm.tqdm(total=len(train_dataset), unit='samp') as bar_train:
@@ -1084,7 +1182,10 @@ def _train(logger):
                         x[key] = batch[key].to(device, non_blocking=True)
                 if 'reference_pitch' in batch:
                     x['reference_pitch'] = batch['reference_pitch'].to(device, non_blocking=True)
-                if is_joker_param_model:
+                if is_combined_model:
+                    x['melody'] = batch['melody'].to(device, non_blocking=True)
+                    x['joker_mask'], x['arrow_mask'] = make_melody_control_masks(x['melody'])
+                elif is_joker_param_model:
                     x['joker_mask'] = make_joker_training_mask(
                         x['pitch'].shape[0], x['pitch'].shape[1] - 1, device
                     )
@@ -1203,6 +1304,10 @@ def _train(logger):
                                     vx[key] = val_batch[key].to(device, non_blocking=True)
                             if 'reference_pitch' in val_batch:
                                 vx['reference_pitch'] = val_batch['reference_pitch'].to(device, non_blocking=True)
+                            if 'melody' in val_batch:
+                                # The combined model: buttons on every note here; the joker pass below puts the
+                                # joker on every melody note.
+                                vx['melody'] = val_batch['melody'].to(device, non_blocking=True)
                             val_loss, val_acc = model(vx)
                             val_loss_temp = val_loss['loss_total'].item()
                             logger.info('Validation metrics: epoch=%d batch=%d step=%d val_loss=%.6f val_acc=%.6f',
@@ -1276,7 +1381,7 @@ def _train(logger):
                 logger.error('Stopping: validation loss is %s at epoch %d', val_score, ep)
                 break
             trace.mark('checkpoint_save', ep)
-            if val_score < best_val_loss - standard_error:
+            if val_score < best_val_loss:
                 best_val_loss, best_epoch = val_score, ep
                 path = save_replacing(model.state_dict(), model_name, 'best', ep, nsteps, val_score)
                 logger.info('Best checkpoint saved: path=%s epoch=%d step=%d', path, ep, nsteps)
