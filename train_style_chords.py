@@ -5,6 +5,7 @@
 #   1. AE_style_jokerParam_chords: chord adapter over AE_style_jokerParam_tester_v2.
 #   2. AE_style_jokerParam_change: change adapter over AE_style_jokerParam_chords_best.pth.
 # AE_style_jokerParam_chords_clear is stage 1 trained only on clear passages (chord_clear_min_rate).
+# AE_style_combined_v2_chords (2026-11-30) is chords_clear on the frozen combined model of step 2.
 # MODEL_NAME=<preset> runs a single stage. Both use the warmup + cosine LR schedule of train_chords.py.
 #
 # Pickle format: as in train_chords.py (giantmidi_full_w_chords_unseen_*). Each sample is a
@@ -52,6 +53,7 @@ from models import get_model_hparams
 from params import TESTING
 from train_chords import (ChordPitchSamplerDataset, collate_chord_windows, find_latest_checkpoint,
                           load_checkpoint, save_checkpoint, scheduled_lr, validate_chords)
+from train_style import make_melody_control_masks, save_replacing
 
 NSTEPS_INIT = 0
 RESUME = os.environ.get('RESUME', '1') != '0'
@@ -101,11 +103,15 @@ class StyleChordSamplerDataset(ChordPitchSamplerDataset):
     longer side, with the same transposition (train_style.py also takes both windows from one
     stretch of a piece). Only pieces with room for both windows are used, so a style window is
     at least half full; a shorter one is padded and masked.
+
+    with_melody adds 'melody' [seq_len + 1], the window's notes on MELODY_CHANNEL, for the combined model.
     """
 
-    def __init__(self, data: np.ndarray, seq_len: int, style_seq_len: int, **kwargs) -> None:
+    def __init__(self, data: np.ndarray, seq_len: int, style_seq_len: int, with_melody: bool = False,
+                 **kwargs) -> None:
         super().__init__(data, seq_len, include_source=True, **kwargs)
         self.style_seq_len = style_seq_len
+        self.with_melody = with_melody
         lengths = np.diff(self.piece_edges)
         roomy = lengths[self.note_piece] >= seq_len + 1 + style_seq_len
         self.targets = self.targets[roomy[self.targets]]
@@ -127,15 +133,20 @@ class StyleChordSamplerDataset(ChordPitchSamplerDataset):
         sample['style_pitch'] = torch.zeros(self.style_seq_len, dtype=torch.long)
         sample['style_pitch'][:len(style)] = style.clamp(0, 127)
         sample['style_mask'] = torch.arange(self.style_seq_len) < len(style)
+        if self.with_melody:
+            sample['melody'] = torch.from_numpy(self.melody[start:stop].copy())
         return sample
 
 
 @torch.inference_mode()
-def validate_style_chords(model, loader: DataLoader, device: torch.device) -> Dict[str, float]:
-    """validate_chords with guided buttons everywhere, then with joker buttons everywhere."""
+def validate_style_chords(model, loader: DataLoader, device: torch.device,
+                          modes=('guided', 'joker')) -> Dict[str, float]:
+    """validate_chords once per mode, with that control on every note: guided buttons, the joker or (the combined
+    model) fine arrows. The combined model takes the joker and arrows on melody notes only."""
     validation: Dict[str, float] = {}
-    for mode, joker in (('guided', False), ('joker', True)):
-        batches = ({**batch, 'joker_mask': torch.full_like(batch['pitch'][:, 1:], joker, dtype=torch.bool)}
+    for mode in modes:
+        batches = ({**batch, 'joker_mask': torch.full_like(batch['pitch'][:, 1:], mode == 'joker', dtype=torch.bool),
+                    'arrow_mask': torch.full_like(batch['pitch'][:, 1:], mode == 'arrow', dtype=torch.bool)}
                    for batch in loader)
         validation.update({f'{mode}_{key}': value
                            for key, value in validate_chords(model, batches, device).items()})
@@ -197,8 +208,11 @@ def _train_stage(model_name, device, trace, logger) -> bool:
     ''' MODEL & HYPERPARAMETERS '''
     project_name = 'monsterGenie_chords'
     cfg = get_model_hparams(model_name)
-    if cfg['model_type'] != 'AE_style_jokerParam_chords':
-        raise ValueError('train_style_chords.py requires an AE_style_jokerParam_chords preset')
+    if cfg['model_type'] not in ('AE_style_jokerParam_chords', 'AE_style_combined_chords'):
+        raise ValueError('train_style_chords.py requires an AE_style_jokerParam_chords or AE_style_combined_chords preset')
+    # The combined model (2026-11-30) also trains and validates its chords under fine arrows on melody notes.
+    combined = cfg['model_type'] == 'AE_style_combined_chords'
+    modes = ('guided', 'joker', 'arrow') if combined else ('guided', 'joker')
     cfg['batch_size'] = int(os.environ.get('BATCH_SIZE', cfg['batch_size']))
     cfg['num_workers'] = int(os.environ.get('NUM_WORKERS', cfg['num_workers']))
     max_steps = int(os.environ.get('MAX_STEPS', '0'))  # Additional updates per stage; 0 runs to chord_total_steps.
@@ -224,7 +238,7 @@ def _train_stage(model_name, device, trace, logger) -> bool:
     del train_data
     print("Building training dataset...")
     train_dataset = StyleChordSamplerDataset(
-        data_train, cfg['seq_len'], style_seq_len, transpose_max=cfg['data_augment_transpose_max'],
+        data_train, cfg['seq_len'], style_seq_len, with_melody=combined, transpose_max=cfg['data_augment_transpose_max'],
         whole_span_prob=cfg['chord_whole_span_prob'], validation_seed=cfg['chord_validation_seed'],
         max_samples=cfg.get('chord_max_samples', 0),
         onset_prob=cfg.get('chord_onset_prob', 0.0), onset_weight=cfg.get('chord_onset_weight', 0.0),
@@ -249,7 +263,7 @@ def _train_stage(model_name, device, trace, logger) -> bool:
     del eval_data
     print("Building validation dataset...")
     val_dataset = StyleChordSamplerDataset(
-        data_eval, cfg['seq_len'], style_seq_len, is_eval=True,
+        data_eval, cfg['seq_len'], style_seq_len, with_melody=combined, is_eval=True,
         whole_span_prob=cfg['chord_whole_span_prob'], validation_seed=cfg['chord_validation_seed'],
         max_samples=cfg.get('chord_max_val_samples', 0), change_control=cfg.get('chord_change_enabled', False),
         change_min_notes=cfg.get('chord_change_min_notes', 4),
@@ -312,7 +326,7 @@ def _train_stage(model_name, device, trace, logger) -> bool:
         wandb_run = wandb.init(project=project_name, name=model_name, config=cfg)
         wandb_run.define_metric('epoch')
         wandb_run.define_metric('validation/*', step_metric='epoch')
-        for mode in ('guided', 'joker'):
+        for mode in modes:
             for metric, summary in (
                     ('nll_true', 'min'),
                     ('nll_gain_vs_free', 'max'),
@@ -348,10 +362,14 @@ def _train_stage(model_name, device, trace, logger) -> bool:
                     for group in optim.param_groups:
                         group['lr'] = scheduled_lr(cfg, nsteps)
                     x = {key: value.to(device, non_blocking=True) for key, value in batch.items()}
-                    # Chords are trained under guided, mixed and all-joker buttons, as in train_style.py.
-                    x['joker_mask'] = make_joker_training_mask(
-                        x['pitch'].shape[0], x['pitch'].shape[1] - 1, device
-                    )
+                    if combined:
+                        # The joker and arrow spans of step 2, on melody notes (train_style.py).
+                        x['joker_mask'], x['arrow_mask'] = make_melody_control_masks(x['melody'])
+                    else:
+                        # Chords are trained under guided, mixed and all-joker buttons, as in train_style.py.
+                        x['joker_mask'] = make_joker_training_mask(
+                            x['pitch'].shape[0], x['pitch'].shape[1] - 1, device
+                        )
                     trace.mark('forward', ep, i)
                     with torch.amp.autocast(device_type=device_type, dtype=dtype, enabled=device_type == 'cuda'):
                         loss, acc = model(x)
@@ -411,8 +429,8 @@ def _train_stage(model_name, device, trace, logger) -> bool:
             validated = ep % cfg['chord_validate_every_epochs'] == 0 or nsteps >= stop_step
             improved = False
             if validated:
-                validation = validate_style_chords(model, val_loader, device)
-                val_loss_temp = (validation['guided_nll_true'] + validation['joker_nll_true']) / 2
+                validation = validate_style_chords(model, val_loader, device, modes)
+                val_loss_temp = sum(validation[f'{mode}_nll_true'] for mode in modes) / len(modes)
                 improved = val_loss_temp < best_val_nll
                 best_val_nll = min(best_val_nll, val_loss_temp)
                 logger.info('Chord validation: %s', json.dumps(validation, sort_keys=True))
@@ -424,18 +442,13 @@ def _train_stage(model_name, device, trace, logger) -> bool:
             trace.mark('checkpoint_save', ep)
             state = checkpoint()
             save_checkpoint(cfg['ckpt_file_name'], state)
-            destination = Path(cfg['ckpt_file_name'])
             if improved:
-                save_checkpoint(str(destination.with_name(destination.stem + '_best.pth')), state)
-            if epoch_complete and ep % cfg['save_every'] == 0:
-                fname = (
-                    str(destination.parent) + '/' + cfg['model_name'] + '_' +
-                    str(ep) + '_eps_' + str(nsteps) + '_steps_' +
-                    str(round(float(loss['loss_total'].item()), 4)) + '_loss_' +
-                    str(round(float(val_loss_temp), 4)) + '_val_loss_' +
-                    str(round(float(acc.item()), 4)) + '_acc.pth')
-                save_checkpoint(fname, state)
-                logger.info('Checkpoint saved: path=%s epoch=%d step=%d', fname, ep, nsteps)
+                # As train_style.py since 2026-11-30: any lower validation loss, one best file named with its epoch.
+                # It keeps the full state, so it could also resume. Until then: <ckpt stem>_best.pth.
+                path = save_replacing(state, cfg['model_name'], 'best', ep, nsteps, val_loss_temp)
+                logger.info('Best checkpoint saved: path=%s epoch=%d step=%d', path, ep, nsteps)
+            # Only the best and the rolling (last) files, as train_style.py. Until 2026-12-01 a named copy was also
+            # saved every save_every epochs.
             logger.info('Rolling checkpoint saved: path=%s step=%d', cfg['ckpt_file_name'], nsteps)
             if nsteps >= stop_step:
                 break

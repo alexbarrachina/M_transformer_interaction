@@ -46,7 +46,8 @@ The only files the tests read from `out/` are the app's recordings studied by tw
 | `chord_strength_style.py` (older form) | `chord_strength_guidance.py` for the style joker's chord adapters, with the buttons of the real notes or the joker held | `AE_style_jokerParam_chords` checkpoints, `--checkpoint` | As above, per button mode | not timed |
 | `chord_change.py` (older form) | Does the change key (Space) make the notes leave the chord that was sounding? | `D_Chord_Joker` change checkpoint, `--checkpoint` | Probability on the previous chord's notes, change pressed minus not pressed | not timed |
 | `chord_change_style.py` (older form) | `chord_change.py` for the style joker | `AE_style_jokerParam_change` checkpoint, `--checkpoint` | As above, per button mode | not timed |
-| `chord_button_repeats.py` | Does holding a chord make different buttons give the same note? | Two `AE_style_jokerParam_chords` checkpoint paths with the same frozen style joker (new, present) | Number of different most likely notes among the 19 buttons, chord held minus no chord | 274 s |
+| `chord_button_repeats.py` | Does holding a chord make different buttons give the same note? | Two chord adapter checkpoint paths on the same frozen base (new, present): `AE_style_jokerParam_chords`, or since 2026-12-01 `AE_style_combined_chords` (the same path twice) | Number of different most likely notes among the 19 buttons, chord held minus no chord | 274 s |
+| `chord_button_moves.py` | While a chord is held and the player presses a fixed button pattern, does the note still move the way the button moves, and does one adapter keep that worse than another? | Two chord adapter checkpoint paths on the same frozen base (new, reference): `AE_style_jokerParam_chords` or `AE_style_combined_chords`; a base with one adapter takes the same path twice | Share of button moves of 1-4 buttons on which the note moves in the button's direction, chord held minus no chord and new minus reference adapter, in percentage points | about 110 s |
 
 The four older tests read the MIDI files of `samples/not_seen` by default, and some of them are in the chord adapters' training split: check the overlap they report before citing a number.
 
@@ -95,7 +96,8 @@ The four older tests read the MIDI files of `samples/not_seen` by default, and s
 |---|---|
 | Base style model (`AE_style_*` preset: buttons and style, no joker) | `button_control_strength`, `button_future_leak`, `button_repeat_same_button`, `button_moves_generation`, `button_run_drift`, `button_register_push`, `button_map_chromatic`, `button_map_compression`, `align_tonic_button_7` |
 | Style joker (`AE_style_jokerParam_*` preset) | The same nine; `button_control_strength` adds the no-button reference |
-| Style chord adapter (`AE_style_jokerParam_chords` checkpoint) | `chord_button_repeats`, `chord_strength_style`, `button_repeat_neighbour_labels` (its frozen style joker) |
+| Style chord adapter (`AE_style_jokerParam_chords` checkpoint) | `chord_button_repeats`, `chord_button_moves`, `chord_strength_style`, `button_repeat_neighbour_labels` (its frozen style joker) |
+| Combined chord adapter (`AE_style_combined_chords` checkpoint) | `chord_button_moves`, `chord_button_repeats` (the same path as new and present) |
 | Style change adapter (`AE_style_jokerParam_change` checkpoint) | `chord_change_style` |
 | Chord adapter of the base joker (`D_Chord_Joker` checkpoint) | `chord_strength_many_chords`, `chord_strength_guidance`, `chord_change` (change checkpoints) |
 | Tension joker (`D_Tension_Joker`) | `tension_joker` |

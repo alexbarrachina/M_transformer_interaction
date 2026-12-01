@@ -103,9 +103,9 @@ else:
         KEY_OFFSET = 34 # esmuc 34, casa 48
 
 ''' MODEL '''
-# AE_style_combined_frame_v2
-# AE_style_combined_v2
-model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_sel_v2')
+# AE_style_combined_frame_v2_mixed
+# AE_style_combined_v2_mixed
+model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_frame_v2_mixed')
 cfg = get_model_hparams(model_name)
 if os.environ.get('CHECKPOINT_PATH'):
     cfg['ckpt_file_name'] = os.environ['CHECKPOINT_PATH']
@@ -113,7 +113,7 @@ model = load_model(model_name=model_name, cfg=cfg )
 model.to(device)
 model.eval()
 JOKER = model.joker_button_idx  # control code of a joker note; arrow a is JOKER + 1 + a
-325
+
 ''' PARAMS '''
 # Get sample seed MIDI path
 sample_midi_path1 = './samples/Bach_Prelude_and_Fugue_in_C_major.mid'
@@ -245,16 +245,15 @@ save_lock = Lock()
 reset_requested = Event()
 memory_key_held = Event()
 
+# Paired entries keep the one-row legend within the 1200 px window; until 2026-12-01 it was 1410 px wide and lost its
+# right end. The alternative arrow keys (3 4 5 up, C V B down) are not shown.
 CONTROLS_LEGEND: List[Tuple[str, str]] = [
-    ('E R T / 3 4 5', 'Arrows up'),
-    ('SPACE', 'Arrow same pitch'),
-    ('D F G / C V B', 'Arrows down'),
+    ('E R T / D F G', 'Arrows up / down'),
+    ('SPACE', 'Same pitch'),
     ('X S W 2', 'Joker'),
     ('M', 'Capture memory'),
-    ('P', 'Save'),
-    ('BACKSPACE', 'Reset'),
-    ('F1-F5', 'Styles'),
-    ('F6', 'Memory'),
+    ('P / BACKSPACE', 'Save / Reset'),
+    ('F1-F5 / F6', 'Styles / Memory'),
 ]
 
 '''VISUALIZER'''

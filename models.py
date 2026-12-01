@@ -3427,7 +3427,7 @@ MODELS_PARAMETERS['AE_style_combined_v2_sel_finetune'] = {
 MODELS_PARAMETERS['AE_style_combined_v2_mixed'] = {
     **MODELS_PARAMETERS['AE_style_combined_v2'],
     'description': 'AE_style_combined_v2 trained on, in every batch, 12 chord-pickle and 4 hand-segmented windows',
-    'ckpt_file_name': './save_models/AE_style_combined_v2_mixed_SET_AFTER_TRAINING.pth',
+    'ckpt_file_name': './save_models/AE_style_combined_v2_mixed_best_36_eps_444_steps_0.5988_val_loss.pth',
     'dataset_curated_path': './Training-Data/giantmidi_sel_segmented_train',
     'curated_per_batch': 4,
 }
@@ -3438,9 +3438,37 @@ MODELS_PARAMETERS['AE_style_combined_v2_mixed'] = {
 MODELS_PARAMETERS['AE_style_combined_frame_v2_mixed'] = {
     **MODELS_PARAMETERS['AE_style_combined_frame_v2'],
     'description': 'AE_style_combined_frame_v2 trained on, in every batch, 12 chord-pickle and 4 hand-segmented windows',
-    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_mixed_SET_AFTER_TRAINING.pth',
+    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth',
     'dataset_curated_path': './Training-Data/giantmidi_sel_segmented_train',
     'curated_per_batch': 4,
+}
+
+# 2026-11-30, step 3 of docs/2026-11-28_Combined_conditioning_training_plan.md: the chord adapter of
+# AE_style_jokerParam_chords_clear on the frozen step-2 model of version A, AE_style_combined_v2_mixed (the user's
+# choice; best epoch 36). The same adapter, clear passages, onset windows, data and schedule (400,000 steps). The
+# windows also carry the melody channel, so the chord trains under buttons, the joker and the arrows, with the spans of
+# step 2. Validation adds the arrow mode, and the best checkpoint has the lowest mean nll_true over the three modes.
+# As train_style.py (the user's choice), validation runs every epoch on 256 fixed windows spread over the validation
+# file, so its numbers are not comparable with chords_clear's, which used all of them every 5 epochs.
+# MODEL_NAME=AE_style_combined_v2_chords python train_style_chords.py
+MODELS_PARAMETERS['AE_style_combined_v2_chords'] = {
+    **MODELS_PARAMETERS['AE_style_jokerParam_chords_clear'],
+    'model_type': 'AE_style_combined_chords',
+    'description': 'AE_style_combined_v2_mixed (frozen) with the chord adapter of AE_style_jokerParam_chords_clear',
+    'init_from_ckpt': MODELS_PARAMETERS['AE_style_combined_v2_mixed']['ckpt_file_name'],
+    'ckpt_file_name': './save_models/AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth',  # Best: ..._chords_best_<epoch>_eps_....pth
+    'chord_validate_every_epochs': 1,
+    'chord_max_val_samples': 256,
+}
+
+# Version B (2026-12-01): the same, on the frozen step-2 model of version B, AE_style_combined_frame_v2_mixed (best
+# epoch 48). Both bases share one architecture, so only the base and the file names change.
+# MODEL_NAME=AE_style_combined_frame_v2_chords python train_style_chords.py
+MODELS_PARAMETERS['AE_style_combined_frame_v2_chords'] = {
+    **MODELS_PARAMETERS['AE_style_combined_v2_chords'],
+    'description': 'AE_style_combined_frame_v2_mixed (frozen) with the chord adapter of AE_style_jokerParam_chords_clear',
+    'init_from_ckpt': MODELS_PARAMETERS['AE_style_combined_frame_v2_mixed']['ckpt_file_name'],
+    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth',  # Best: ..._chords_best_<epoch>_eps_....pth
 }
 
 

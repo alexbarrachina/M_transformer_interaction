@@ -51,7 +51,7 @@ from torch.utils.data import DataLoader, Dataset
 from midiUtils import Any_Pickle_File_Reader
 from model_loader import load_model, warm_start_chord
 from models import get_model_hparams
-from params import CHORD_LABEL_CHANNEL, CHORDS_CHANNEL, HARMONY_CHANNEL, TESTING
+from params import CHORD_LABEL_CHANNEL, CHORDS_CHANNEL, HARMONY_CHANNEL, MELODY_CHANNEL, TESTING
 from x_transformer import D_Chord_Joker
 
 NSTEPS_INIT = 0
@@ -130,6 +130,7 @@ class ChordPitchSamplerDataset(Dataset):
                  & (channel != HARMONY_CHANNEL) & (channel != CHORDS_CHANNEL)
                  & (events[:, 3] > 0))
         self.pitches = events[notes, 2].astype(np.int16)
+        self.melody = channel[notes] == MELODY_CHANNEL  # read by train_style_chords.py for the combined model
         if ((self.pitches < 0) | (self.pitches > 127)).any():
             raise ValueError('Performed pitches must be in [0, 127]')
         tones = (channel == CHORDS_CHANNEL) & (events[:, 3] > 0)

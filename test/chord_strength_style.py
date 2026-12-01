@@ -48,8 +48,9 @@ ADAPTERS = ('decoder.chord_conditioner.', 'decoder.harm_film.', 'decoder.change_
 def load_style_checkpoint(path: Path, device: torch.device) -> AE_style_jokerParam_chords:
     saved = torch.load(path, map_location='cpu', weights_only=False)
     cfg = saved['cfg']
-    require(cfg.get('model_type') == 'AE_style_jokerParam_chords',
-            f'Expected an AE_style_jokerParam_chords checkpoint: {path}')
+    # Since 2026-12-01 also the chord adapters of the combined models (same adapter on another frozen base).
+    require(cfg.get('model_type') in ('AE_style_jokerParam_chords', 'AE_style_combined_chords'),
+            f'Expected an AE_style_jokerParam_chords or AE_style_combined_chords checkpoint: {path}')
     model = load_model(cfg['model_name'], cfg=cfg, set_only=True)
     model.load_state_dict(saved['model_state_dict'], strict=True)
     return model.to(device).eval()

@@ -809,11 +809,13 @@ def load_model(model_name='default',
                 attn_flash = True
             ),
         )
-    elif cfg['model_type'] == 'AE_style_jokerParam_chords':
-        # Frozen AE_style_jokerParam plus the chord (and optional change) FiLM of D_Chord_Joker.
-        mpt_model = AE_style_jokerParam_chords(
+    elif cfg['model_type'] in ('AE_style_jokerParam_chords', 'AE_style_combined_chords'):
+        # Frozen AE_style_jokerParam plus the chord (and optional change) FiLM of D_Chord_Joker; since 2026-11-30 also
+        # on the frozen combined model (docs/2026-11-28_Combined_conditioning_training_plan.md, step 3).
+        combined = cfg['model_type'] == 'AE_style_combined_chords'
+        mpt_model = (AE_style_combined_chords if combined else AE_style_jokerParam_chords)(
             cfg = cfg,
-            decoder = Decoder_no_dtime_style_jokerParam_chords(
+            decoder = (Decoder_no_dtime_style_combined_chords if combined else Decoder_no_dtime_style_jokerParam_chords)(
                 max_seq_len = cfg['seq_len'],
                 dim = cfg['emb_dim'],
                 depth = cfg['num_layers'],
@@ -871,7 +873,7 @@ def load_model(model_name='default',
         mpt_model.load_state_dict(
             state, strict=cfg.get('timing_enabled', False)
             or cfg['model_type'] in ('D_Base_Joker', 'D_Tension_Joker', 'D_Chord_Joker',
-                                     'AE_style_jokerParam_chords'))
+                                     'AE_style_jokerParam_chords', 'AE_style_combined_chords'))
 
         if compile_mode != 'none':
             mpt_model = torch.compile(mpt_model, mode=compile_mode)

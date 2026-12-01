@@ -12267,6 +12267,12 @@ class AE_style_jokerParam(AE_style):
         )
         return button_real, joker_mask
 
+    def _uncached_decoder_context(self, note_tokens: Dict[str, Tensor]) -> Dict[str, Tensor]:
+        """The decoder inputs of gen_pitch_token's uncached branch, without timing. The chord models'
+        next_pitch_logits add their FiLM inputs to them (AE_style_combined has its own)."""
+        button_real, joker_mask = self._buttons_discrete_to_inputs(note_tokens['button'])
+        return {'pitch': note_tokens['pitch'][:, :-1], 'button': button_real[:, 1:], 'joker_mask': joker_mask[:, 1:]}
+
     @torch.inference_mode()
     def gen_pitch_token(
         self,
@@ -12447,6 +12453,19 @@ class AE_style_combined(AE_style_jokerParam):
             metrics[f'acc_{name}'] = masked_mean(correct, selected)
         return metrics
 
+    def _uncached_decoder_context(self, note_tokens: Dict[str, Tensor]) -> Dict[str, Tensor]:
+        """The decoder inputs over the whole window, from one control per note in note_tokens['button'] [B, n]:
+        buttons 0-18, the joker 19 (num_buttons), and the fine arrows 0-6 as 20-26 (num_buttons + 1 + arrow). The notes
+        with the joker or an arrow are the flagged notes, so no other input is needed."""
+        control = note_tokens['button']
+        joker_mask = control == self.joker_button_idx
+        arrow = torch.where(control > self.joker_button_idx, control - self.joker_button_idx - 1, -1)
+        melody_flag = control >= self.joker_button_idx
+        button_real = self.quantizer.discrete_to_real(control.clamp(max=self.joker_button_idx - 1))
+        button_real = torch.where(melody_flag, torch.zeros_like(button_real), button_real)
+        return {'pitch': note_tokens['pitch'][:, :-1], 'melody_flag': melody_flag[:, :-1],
+                'button': button_real[:, 1:], 'joker_mask': joker_mask[:, 1:], 'arrow': arrow[:, 1:]}
+
     @torch.inference_mode()
     def gen_pitch_token(
         self,
@@ -12457,23 +12476,12 @@ class AE_style_combined(AE_style_jokerParam):
         cache: Optional[LayerIntermediates] = None,
         logit_bias: Optional[Tensor] = None,
     ) -> Tuple[int, LayerIntermediates]:
-        """As AE_style_jokerParam.gen_pitch_token, with one control per note in note_tokens['button'] [B, n]: buttons
-        0-18, the joker 19 (num_buttons), and the fine arrows 0-6 as 20-26 (num_buttons + 1 + arrow). The notes with
-        the joker or an arrow are the flagged notes, so no other input is needed."""
-        control = note_tokens['button']
-        joker_mask = control == self.joker_button_idx
-        arrow = torch.where(control > self.joker_button_idx, control - self.joker_button_idx - 1, -1)
-        melody_flag = control >= self.joker_button_idx
-        button_real = self.quantizer.discrete_to_real(control.clamp(max=self.joker_button_idx - 1))
-        button_real = torch.where(melody_flag, torch.zeros_like(button_real), button_real)
-        pitch = note_tokens['pitch']
-
+        """As AE_style_jokerParam.gen_pitch_token, with one control per note in note_tokens['button'] [B, n]
+        (_uncached_decoder_context)."""
+        decoder_context = self._uncached_decoder_context(note_tokens)
         if cache is not None:
-            decoder_context = {'pitch': pitch[:, -2:-1], 'melody_flag': melody_flag[:, -2:-1],
-                               'button': button_real[:, -1:], 'joker_mask': joker_mask[:, -1:], 'arrow': arrow[:, -1:]}
-        else:
-            decoder_context = {'pitch': pitch[:, :-1], 'melody_flag': melody_flag[:, :-1],
-                               'button': button_real[:, 1:], 'joker_mask': joker_mask[:, 1:], 'arrow': arrow[:, 1:]}
+            # Only the newest step: the last note played and the control of the next one.
+            decoder_context = {key: value[:, -1:] for key, value in decoder_context.items()}
 
         logits, intermediates = self.decoder(
             decoder_context,
@@ -14828,10 +14836,8 @@ class AE_style_jokerParam_chords(AE_style_jokerParam):
         active = note_tokens.get('chord_active')
         change = note_tokens.get('chord_change')
         kind = None if active is None else active.long() + (0 if change is None else 2 * change.long())
-        # Same decoder inputs as the uncached branch of AE_style_jokerParam.gen_pitch_token.
-        button_real, joker_mask = self._buttons_discrete_to_inputs(note_tokens['button'])
-        decoder_context = {'pitch': note_tokens['pitch'][:, :-1], 'button': button_real[:, 1:],
-                           'joker_mask': joker_mask[:, 1:]}
+        # The base model's decoder inputs, as in its uncached gen_pitch_token (AE_style_jokerParam or AE_style_combined).
+        decoder_context = self._uncached_decoder_context(note_tokens)
         chord: Dict[str, Tensor] = {}
         if kind is not None and bool(kind[:, -1].any()):
             switches = F.pad((kind[:, 1:] != kind[:, :-1]).long(), (1, 0)).cumsum(dim=1)
@@ -14843,6 +14849,22 @@ class AE_style_jokerParam_chords(AE_style_jokerParam):
                 chord['chord_change'] = (change.bool() & current_episode)[:, 1:]
         return self.decoder(decoder_context, style_context=style_context,
                             style_context_mask=style_context_mask, **chord)[:, -1]
+
+
+class Decoder_no_dtime_style_combined_chords(Decoder_no_dtime_style_jokerParam_chords, Decoder_no_dtime_style_combined):
+    """The frozen combined decoder with the chord and optional change FiLM (2026-11-30,
+    docs/2026-11-28_Combined_conditioning_training_plan.md, step 3). The chord class's init freezes everything built
+    before its adapters, the melody flag and arrow parameters included; its forward hands the FiLM tables to the
+    combined forward, which passes them on to the attention layers."""
+
+
+class AE_style_combined_chords(AE_style_jokerParam_chords, AE_style_combined):
+    """The frozen AE_style_combined with the chord adapters of AE_style_jokerParam_chords (2026-11-30, step 3 of
+    docs/2026-11-28_Combined_conditioning_training_plan.md). pitch_logits and the loss come from the chord class; the
+    buttons, joker, arrows and melody flags from the combined class, so windows need 'melody' [B, T+1].
+    In play (since 2026-12-01), gen_pitch_token and next_pitch_logits come from the chord class too: without a held
+    chord it is the combined model's gen_pitch_token, and with one the combined decoder inputs
+    (AE_style_combined._uncached_decoder_context) get the chord FiLM."""
 
 
 class ChordPlanner(nn.Module):
