@@ -7,7 +7,8 @@
 # interaction_1_button_chords.py: hold 1,2,4,5,6,7 for the primer's fixed chords
 # (shift+2 V/V; Satie also shift+5 V7), hold Space to change chord (the model chooses
 # it; AE_style_jokerParam_change only, otherwise Space does nothing). The last pressed
-# control wins; releasing all of them returns to free generation.
+# control wins; releasing all of them returns to free generation. The chord keys and the held
+# chord show each chord's roman numeral in the primer's key.
 # Styles move to q..t (motif y, capture m), reset to Backspace, Joker hold to Return
 # and the Joker toggle to J. Keys are read from the visualizer window, so it must have focus.
 #
@@ -51,7 +52,7 @@ from models import get_model_hparams
 from midiUtils import midi_to_dict, to_device, dict_to_song, ms_SONG_to_MIDI_Converter
 from visualizer import Visualizer
 from timing import LiveTimingContext, TIME_UNIT
-from harmony.chord_joker import ChordControls
+from harmony.chord_joker import ChordControls, chord_label, key_name, tonic_key
 from interaction_1_button_chords import FIXED_CHORDS
 
 TRACES = False
@@ -125,8 +126,11 @@ STYLE_IDX_INIT = 3
 sample_midi_paths = [sample_midi_path1, sample_midi_path2, sample_midi_path3,
                      sample_midi_path4, sample_midi_path5]
 chord_bank = FIXED_CHORDS[sample_midi_paths.index(sample_midi_path_init)]
-chord_legend = '  |  '.join(f'{key}: {chord.name}' for key, chord in chord_bank.items() if len(key) == 1)
-chord_legend += '\n' + '  |  '.join(f'{key}: {chord.name}' for key, chord in chord_bank.items() if len(key) > 1)
+music_key = tonic_key(chord_bank['1'])  # the primer's key: (tonic pitch class, minor)
+chord_legend = key_name(*music_key) + ':  ' + '  |  '.join(
+    f'{key}: {chord_label(chord, *music_key)}' for key, chord in chord_bank.items() if len(key) == 1)
+chord_legend += '\n' + '  |  '.join(f'{key}: {chord_label(chord, *music_key)}'
+                                    for key, chord in chord_bank.items() if len(key) > 1)
 
 # Style prompts for keys q..t (number keys hold chords) — set each path to a different MIDI to transfer style on-the-fly.
 STYLE_KEYS = ('q', 'w', 'e', 'r', 't')
@@ -255,7 +259,7 @@ visualizer = Visualizer(
     button_slots=cfg['num_buttons'],
     controls_legend=make_controls_legend(),
     show_event_numbers=SHOW_EVENT_NUMBERS,
-    status_text=chord_controls.status() + '\n' + chord_legend
+    status_text=chord_controls.status(music_key) + '\n' + chord_legend
 )
 
 # Chord presses for reconstructing a performance: (perf_counter time, notes generated so far, chord name).
@@ -809,7 +813,7 @@ try:
       if chord_controls.chord_name != logged_chord_name:
           logged_chord_name = chord_controls.chord_name
           chord_log.append((time.perf_counter(), i, logged_chord_name))
-      visualizer.status_text = chord_controls.status() + '\n' + chord_legend
+      visualizer.status_text = chord_controls.status(music_key) + '\n' + chord_legend
       visualizer.set_chord_chroma(chord_controls.chroma.float().tolist(), chord_controls.active)
       visualizer.draw(handle_events=False)
 except (EOFError, KeyboardInterrupt, SystemExit):

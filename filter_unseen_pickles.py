@@ -16,6 +16,9 @@
 # no new pieces (docs/2026-11-11_Button_loss_repair_plan.md, stage 2).
 # python filter_unseen_pickles.py [unseen] [seen]: which pickles to write, both by default. Writing only the
 # seen ones keeps the date of the unseen pickles, which chord trainings check before resuming.
+# Since 2026-12-04, python filter_unseen_pickles.py no_curated writes only giantmidi_full_w_chords_unseen_no_curated_
+# {train,test}.pickle: the unseen pickles without the pieces the combined models (AE_style_combined_*) also trained on in
+# the hand-segmented files, for adapters on those models (AE_style_combined_v2_plan).
 #
 # Copyright 2025 Alex Barrachina
 #
@@ -48,6 +51,11 @@ SEEN_NAME = './Training-Data/giantmidi_full_w_chords_seen'
 NGRAM = 8             # length of the pitch sequences that recognise a piece
 SEEN_FRACTION = 0.5   # seen = more than half of the piece's sequences are in the base data
 BOUNDARY = np.array([126, 126, 0, 0, 0])  # first event of every piece
+# The hand-segmented files that the combined models also trained on. Their rebuild of 2026-12-04 removed pasted foreign
+# notes; the version the models trained on (giantmidi_sel_segmented_20261129_train) flags the same pieces.
+CURATED_TRAIN_PATH = './Training-Data/giantmidi_sel_segmented_train'
+NO_CURATED_NAME = './Training-Data/giantmidi_full_w_chords_unseen_no_curated'
+CURATED_FRACTION = 0.1  # a piece is left out above this share of 8-note sequences, as MAX_OVERLAP in the tests
 
 #==========================================================================
 
@@ -68,8 +76,29 @@ def pitch_ngrams(events: np.ndarray):
     return hashes[inside], piece[:count][inside]
 
 
+def write_no_curated() -> None:
+    """The unseen pickles without the pieces that have over CURATED_FRACTION of their pitch sequences in the
+    hand-segmented training files (2026-12-04: 99 of 1,505 training and 27 of 370 test pieces)."""
+    curated = np.asarray(Any_Pickle_File_Reader(CURATED_TRAIN_PATH), dtype=np.int16).reshape(-1, 5)
+    curated_ngrams = np.unique(pitch_ngrams(curated)[0])
+    del curated
+    for split in CHORD_PATHS:
+        events = np.asarray(Any_Pickle_File_Reader(f'{OUTPUT_NAME}_{split}'), dtype=np.int16).reshape(-1, 5)
+        event_piece = np.cumsum((events == BOUNDARY).all(axis=1))
+        pieces = int(event_piece[-1]) + 1
+        hashes, piece = pitch_ngrams(events)
+        total = np.bincount(piece, minlength=pieces)
+        in_curated = np.bincount(piece, weights=np.isin(hashes, curated_ngrams), minlength=pieces)
+        keep = (total > 0) & (in_curated <= CURATED_FRACTION * total)
+        print(f'{split}: {keep.sum()} of {(total > 0).sum()} unseen pieces kept')
+        Any_Pickle_File_Writer(events[keep[event_piece]].reshape(-1).tolist(), f'{NO_CURATED_NAME}_{split}')
+
+
 def main() -> None:
     outputs = sys.argv[1:] or ['unseen', 'seen']
+    if outputs == ['no_curated']:
+        write_no_curated()
+        return
     base = np.asarray(Any_Pickle_File_Reader(BASE_TRAIN_PATH), dtype=np.int16).reshape(-1, 5)
     base_ngrams = np.unique(pitch_ngrams(base)[0])
     del base

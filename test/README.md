@@ -4,7 +4,7 @@ Each script directly in `test/` measures one behaviour of a model, such as how s
 
 How to evaluate a new model with these tests, or to add a test, is written in `.claude/skills/behaviour-tests/SKILL.md`.
 
-The first word of a file name is the behaviour it belongs to: `chord_`, `button_`, `align_`, `tension_`, `timing_`, `realism_`. Each script's docstring says the question, the claim and when it is supported or refuted, the data, the method, the measure, the running time and the results so far.
+The first word of a file name is the behaviour it belongs to: `chord_`, `key_`, `button_`, `align_`, `tension_`, `timing_`, `realism_`. Each script's docstring says the question, the claim and when it is supported or refuted, the data, the method, the measure, the running time and the results so far.
 
 ## Running a test
 
@@ -47,9 +47,17 @@ The only files the tests read from `out/` are the app's recordings studied by tw
 | `chord_change.py` (older form) | Does the change key (Space) make the notes leave the chord that was sounding? | `D_Chord_Joker` change checkpoint, `--checkpoint` | Probability on the previous chord's notes, change pressed minus not pressed | not timed |
 | `chord_change_style.py` (older form) | `chord_change.py` for the style joker | `AE_style_jokerParam_change` checkpoint, `--checkpoint` | As above, per button mode | not timed |
 | `chord_button_repeats.py` | Does holding a chord make different buttons give the same note? | Two chord adapter checkpoint paths on the same frozen base (new, present): `AE_style_jokerParam_chords`, or since 2026-12-01 `AE_style_combined_chords` (the same path twice) | Number of different most likely notes among the 19 buttons, chord held minus no chord | 274 s |
-| `chord_button_moves.py` | While a chord is held and the player presses a fixed button pattern, does the note still move the way the button moves, and does one adapter keep that worse than another? | Two chord adapter checkpoint paths on the same frozen base (new, reference): `AE_style_jokerParam_chords` or `AE_style_combined_chords`; a base with one adapter takes the same path twice | Share of button moves of 1-4 buttons on which the note moves in the button's direction, chord held minus no chord and new minus reference adapter, in percentage points | about 110 s |
+| `chord_button_moves.py` | While a chord is held and the player presses a fixed button pattern, does the note still move the way the button moves, and does one adapter keep that worse than another? | Two chord adapter checkpoint paths on the same frozen base (new, reference): `AE_style_jokerParam_chords` or `AE_style_combined_chords`; a base with one adapter takes the same path twice | Share of button moves of 1-4 buttons on which the note moves in the button's direction, chord held minus no chord and new minus reference adapter, in percentage points | 245 s |
 
 The four older tests read the MIDI files of `samples/not_seen` by default, and some of them are in the chord adapters' training split: check the overlap they report before citing a number.
+
+### Key plan: does the announced key change prepare the notes?
+
+| Test | Question | Models it takes | Main measure | Time |
+|---|---|---|---|---|
+| `key_plan_lookahead.py` | Does knowing the planned next key help the model expect the pianist's notes before a key change? | A key-plan adapter checkpoint path (`AE_style_combined_plan`), or `untrained` for the check run; a reference `AE_style_combined_chords` checkpoint path (the frozen chord adapter) | NLL of the pianist's 32 notes before the key change in no-button mode, full key plan minus the current key only; also steering toward a wrong announced key and its cost | 47 s |
+
+It uses its own 60 moments, one key change in each of 60 pieces of the same test pickle with the same overlap rule, because the shared moments are chord changes.
 
 ### Button control: does the pressed button decide the note as intended?
 
@@ -98,6 +106,7 @@ The four older tests read the MIDI files of `samples/not_seen` by default, and s
 | Style joker (`AE_style_jokerParam_*` preset) | The same nine; `button_control_strength` adds the no-button reference |
 | Style chord adapter (`AE_style_jokerParam_chords` checkpoint) | `chord_button_repeats`, `chord_button_moves`, `chord_strength_style`, `button_repeat_neighbour_labels` (its frozen style joker) |
 | Combined chord adapter (`AE_style_combined_chords` checkpoint) | `chord_button_moves`, `chord_button_repeats` (the same path as new and present) |
+| Combined key-plan adapter (`AE_style_combined_plan` checkpoint) | `key_plan_lookahead` |
 | Style change adapter (`AE_style_jokerParam_change` checkpoint) | `chord_change_style` |
 | Chord adapter of the base joker (`D_Chord_Joker` checkpoint) | `chord_strength_many_chords`, `chord_strength_guidance`, `chord_change` (change checkpoints) |
 | Tension joker (`D_Tension_Joker`) | `tension_joker` |
@@ -108,12 +117,15 @@ The four older tests read the MIDI files of `samples/not_seen` by default, and s
 
 The newer tests share the same 60 moments, so their numbers can be compared: one chord change in each of 60 pieces of `Training-Data/giantmidi_full_w_chords_unseen_test`, chosen with seed 1729 by `choose_moments` in `chord_strength_many_chords.py`, leaving out pieces with over 10 % of their 8-note sequences in the training data. Neither the style models nor the chord adapters trained on this split; the chord adapters used it for validation.
 
+The combined models (`AE_style_combined_*`) also trained on the hand-segmented files (`giantmidi_sel_segmented_train`), which that rule does not check: 4 of the 60 moments come from pieces with over 10 % of their 8-note sequences in them (found 2026-12-04). The 60 moments stay the same, so results remain comparable, and tests that take combined models also report their claims without those moments (`outside_curated`). The verdict still uses all 60.
+
 Code to reuse instead of copying:
 
 | Helper | Where | What it does |
 |---|---|---|
 | `bootstrap_ci`, `permutation_p` | `chord_strength_guidance.py` | 95 % range of a mean; paired test of whether a difference is zero |
 | `read_events`, `overlap_per_piece`, `choose_moments`, `chords_at` | `chord_strength_many_chords.py` | Read the test pickle and choose the 60 moments |
+| `outside_curated` | `chord_strength_many_chords.py` | Per moment, whether its piece is outside the hand-segmented files that the combined models trained on |
 | `load_style_model`, `read_passages`, `passage_inputs`, `last_logits`, `git_line` | `button_control_strength.py` | Load a style preset; the passages, style and next-note logits at the moments; the git line of a report |
 | `style_inputs`, `player_buttons`, `mode_buttons`, `load_style_checkpoint` | `chord_strength_style.py` | Style context of a passage; the encoder's buttons; load a style chord checkpoint |
 
@@ -146,6 +158,7 @@ Docs, memory notes and old reports may use these names.
 | `test/eval_tension_joker.py` | `test/tension_joker.py` |
 | `test/evaluate_timing.py` | `test/timing_satie.py` |
 | `test/run_fmd_samples.py` | `test/realism_fmd.py` |
+| `test/chord_plan_lookahead.py` (2026-12-04, plan of chords and keys) | `test/key_plan_lookahead.py` (since 2026-12-05, keys only); the old check run stays in `test/results/chord_plan_lookahead__AE_style_combined_v2_plan_untrained.txt` |
 | `test/results/<test>.txt` | `test/results/<new test name>__<model>.txt`, one file per model, split run by run |
 | `test/results/eval_chord_strength_guidance.txt` | `test/results/chord_strength_guidance__D_Chord_Joker_change_latest_best.txt` |
 | `test/results/eval_chord_strength_training_data.txt` | `test/results/chord_strength_guidance__D_Chord_Joker_clear_latest_best.txt` |

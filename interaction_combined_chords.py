@@ -5,7 +5,8 @@
 # for I, ii, IV, V of the primer's fixed chords, with Option or Ctrl for their dominants, and 6, 7 for vi, bVII
 # (CHORD_KEYS): the last pressed wins, and releasing all of them returns to free generation. The chord acts on every
 # note, button, joker or arrow. The arrows and the joker keep all their keys. There is no chord-change key: Space stays
-# the same-pitch arrow, and no combined preset has the change adapter.
+# the same-pitch arrow, and no combined preset has the change adapter. The chord keys and the held chord show each
+# chord's roman numeral in the key of the tonic shown (H/K moves it), in the primer's mode: Ebm is iv with tonic Bb.
 #
 # From interaction_combined.py:
 # Interaction with the combined model (docs/2026-11-28_Combined_conditioning_training_plan.md), from the MIDI and
@@ -61,7 +62,7 @@ from visualizer import Visualizer
 from timing import TIME_UNIT
 from tonic_shift import TonicShift
 from pitch_reins import PC_NAMES, pitch_name
-from harmony.chord_joker import Chord, ChordControls
+from harmony.chord_joker import Chord, ChordControls, chord_label, key_name, tonic_key
 from interaction_1_button_chords import FIXED_CHORDS
 
 TRACES = False
@@ -115,8 +116,9 @@ else:
 ''' MODEL '''
 # AE_style_combined_frame_v2_chords
 # AE_style_combined_v2_chords
+# AE_style_combined_v2_all_chords
 # A chord preset's ckpt_file_name is its last checkpoint; CHECKPOINT_PATH can point to its best one.
-model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_frame_v2_chords')
+model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_v2_all_chords')
 cfg = get_model_hparams(model_name)
 if os.environ.get('CHECKPOINT_PATH'):
     cfg['ckpt_file_name'] = os.environ['CHECKPOINT_PATH']
@@ -163,9 +165,16 @@ for key in DOMINANT_KEYS:
     root = (target.root_pc + 7) % 12
     # ChordControls names a key's second chord 'shift+<key>'; handle_pygame_events passes Option or Ctrl as its shift.
     chord_bank['shift+' + key] = Chord(f"{NOTE_NAMES[root]}7 (V of {target.name.split(' (')[0]})", root, (0, 4, 7, 10))
-chord_legend = '  |  '.join(f'{key.upper()}: {chord_bank[key].name}' for key in CHORD_KEYS)
-chord_legend += '\nOption/Ctrl +  ' + '  |  '.join(f"{key.upper()}: {chord_bank['shift+' + key].name}"
-                                                  for key in DOMINANT_KEYS)
+# The numerals are in the tonic shown, in the primer's mode (its tonic chord is major or minor).
+PRIMER_MINOR = tonic_key(fixed_chords['1'])[1]
+
+def chord_legend(music_key: Tuple[int, bool]) -> str:
+    """The chord keys and their chords, with each chord's numeral in music_key (tonic pitch class, minor)."""
+    legend = key_name(*music_key) + ':  ' + '  |  '.join(f'{key.upper()}: {chord_label(chord_bank[key], *music_key)}'
+                                                         for key in CHORD_KEYS)
+    legend += '\nOption/Ctrl +  ' + '  |  '.join(f"{key.upper()}: {chord_label(chord_bank['shift+' + key], *music_key)}"
+                                                for key in DOMINANT_KEYS)
+    return legend
 
 # Tonic (pitch class) per primer, as in interaction_buttons_style.py.
 SAMPLE_TONICS = {
@@ -198,7 +207,7 @@ RESET_KEY = 'backspace' # also R there
 QUIT_KEY = 'escape'     # as in interaction_arrows.py
 
 # Audible primer preview: only the tail of the context (model + visualizer still use full CTX_LEN).
-PRIMER_PLAYBACK_LAST_N = 40
+PRIMER_PLAYBACK_LAST_N = 1
 # >1.0 shortens wall-clock waits during play_primer (musical spacing unchanged in tokens).
 PRIMER_PLAYBACK_SPEED = 1
 
@@ -294,9 +303,10 @@ CONTROLS_LEGEND: List[Tuple[str, str]] = [
 chord_controls = ChordControls(CTX_LEN, CTX_LEN, chord_bank)
 
 def status_text() -> str:
-    """The tonic line, the held chord on one line, and the chord keys on two."""
-    return (tonic_status() + '  |  ' + TONIC_KEYS_TEXT + '\n' + chord_controls.status().replace('\n', '  |  ')
-            + '\n' + chord_legend)
+    """The tonic line, the held chord on one line, and the chord keys on two, with numerals in the tonic shown."""
+    music_key = (tonic_shift.tonic_pc, PRIMER_MINOR)
+    return (tonic_status() + '  |  ' + TONIC_KEYS_TEXT + '\n'
+            + chord_controls.status(music_key).replace('\n', '  |  ') + '\n' + chord_legend(music_key))
 
 # Chord presses for reconstructing a performance: (perf_counter time, notes generated so far, chord name).
 # save_chord_log writes them relative to the first generated note, which is time 0 of the saved MIDI.
@@ -309,7 +319,8 @@ visualizer = Visualizer(
     button_slots=cfg['num_buttons'],
     controls_legend=CONTROLS_LEGEND,
     show_event_numbers=SHOW_EVENT_NUMBERS,
-    status_text=TONIC_KEYS_TEXT + '\n' + chord_controls.status().replace('\n', '  |  ') + '\n' + chord_legend
+    status_text=TONIC_KEYS_TEXT + '\n' + chord_controls.status().replace('\n', '  |  ') + '\n'
+                + chord_legend(tonic_key(fixed_chords['1']))  # tonic_shift does not exist yet: the primer's key
 )
 
 '''MIDI IN CALLBACK'''

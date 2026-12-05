@@ -16,6 +16,59 @@ class Chord(NamedTuple):
 # The change control asks for a new chord without naming it; the model chooses the chord.
 CHANGE = Chord('change (model chooses)', 0, ())
 
+# Roman numerals of a chord in a key (tonic pitch class, minor), as in the FIXED_CHORDS names: a minor key's numerals
+# are its natural minor scale ('Gb (VI)' in Bb minor), and a root off the scale gets b or # ('Bb (bVII)' in C major).
+MAJOR_SCALE = (0, 2, 4, 5, 7, 9, 11)
+MINOR_SCALE = (0, 2, 3, 5, 7, 8, 10)
+NUMERALS = ('I', 'II', 'III', 'IV', 'V', 'VI', 'VII')
+MAJOR_CHROMATIC = {1: 'bII', 3: 'bIII', 6: '#IV', 8: 'bVI', 10: 'bVII'}
+MINOR_CHROMATIC = {1: 'bII', 4: '#III', 6: '#IV', 9: '#VI', 11: '#VII'}
+# Intervals: (minor or diminished, so the numeral is lower case; suffix). The shapes of FIXED_CHORDS.
+QUALITIES = {
+    (0, 4, 7): (False, ''), (0, 3, 7): (True, ''),
+    (0, 4, 7, 10): (False, '7'), (0, 4, 7, 11): (False, 'maj7'),
+    (0, 3, 7, 10): (True, '7'), (0, 3, 6, 10): (True, 'ø7'),
+}
+DOMINANT_SEVENTH = (0, 4, 7, 10)
+# Scale degrees whose chord is minor or diminished, written in lower case after 'V7/'. A minor key's
+# dominant is major, as in 'C7 (V/V)' in Bb minor.
+MAJOR_LOWER_DEGREES = {2, 4, 9, 11}
+MINOR_LOWER_DEGREES = {0, 2, 5}
+KEY_NAMES = ('C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B')
+
+
+def tonic_key(tonic_chord: Chord) -> Tuple[int, bool]:
+    """The key (tonic pitch class, minor) whose tonic chord this is, such as FIXED_CHORDS key '1'."""
+    return tonic_chord.root_pc, 3 in tonic_chord.intervals
+
+
+def key_name(tonic_pc: int, minor: bool) -> str:
+    return f"{KEY_NAMES[tonic_pc % 12]} {'minor' if minor else 'major'}"
+
+
+def roman_numeral(chord: Chord, tonic_pc: int, minor: bool) -> str:
+    """The chord's numeral in the key: 'iv', 'V7', 'bVIImaj7', 'iiø7'. A dominant seventh a fifth above a scale
+    degree other than the tonic is that degree's secondary dominant: D7 in C major is 'V7/V', not 'II7'."""
+    scale = MINOR_SCALE if minor else MAJOR_SCALE
+    lower_degrees = MINOR_LOWER_DEGREES if minor else MAJOR_LOWER_DEGREES
+
+    def numeral(degree: int) -> str:
+        if degree in scale:
+            return NUMERALS[scale.index(degree)]
+        return (MINOR_CHROMATIC if minor else MAJOR_CHROMATIC)[degree]
+
+    degree = (chord.root_pc - tonic_pc) % 12
+    target = (degree - 7) % 12  # the degree a fifth below the root
+    if chord.intervals == DOMINANT_SEVENTH and target != 0 and target in scale:
+        return 'V7/' + (numeral(target).lower() if target in lower_degrees else numeral(target))
+    lower, suffix = QUALITIES[chord.intervals]
+    return (numeral(degree).lower() if lower else numeral(degree)) + suffix
+
+
+def chord_label(chord: Chord, tonic_pc: int, minor: bool) -> str:
+    """The chord's name with its numeral in the key, in place of the numeral its name gives: 'Ebm (iv)'."""
+    return f"{chord.name.split(' (')[0]} ({roman_numeral(chord, tonic_pc, minor)})"
+
 
 class ChordControls:
     """The last pressed chord key wins; releasing all chord keys clears FiLM.
@@ -40,6 +93,7 @@ class ChordControls:
         self.held: Dict[str, str] = {}
         self.history: Deque[Tuple[Tensor, int, bool, bool]] = deque(maxlen=context_length)
         self.chord_name = ''
+        self.chord: Optional[Chord] = None  # the selected chord, for its numeral in status()
         self.chord_notes: Tuple[int, ...] = ()
         self.chroma = torch.zeros(12, dtype=torch.bool)
         self.anchor_pc = 0
@@ -55,6 +109,7 @@ class ChordControls:
     def release(self) -> None:
         self.held.clear()
         self.chord_name = ''
+        self.chord = None
         self.chord_notes = ()
         self.chroma.zero_()
         self.anchor_pc = 0
@@ -119,6 +174,7 @@ class ChordControls:
         self.change = selected == CHANGE.name
         chord = CHANGE if self.change else self.chords[selected]
         self.chord_name = chord.name
+        self.chord = chord
         self.chord_notes = tuple(60 + chord.root_pc + interval for interval in chord.intervals)
         self.chroma.zero_()
         self.chroma[[note % 12 for note in self.chord_notes]] = True
@@ -137,9 +193,11 @@ class ChordControls:
     def commit_note(self) -> None:
         self.history.append((self.chroma.clone(), self.anchor_pc, self.active, self.change))
 
-    def status(self) -> str:
+    def status(self, key: Optional[Tuple[int, bool]] = None) -> str:
+        """With a key (tonic pitch class, minor), the held chord's numeral is the one in that key."""
         names = ('C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B')
         note_text = ' '.join(f'{names[note % 12]}{note // 12 - 1}' for note in self.chord_notes) or 'none'
         if self.active or self.change:
-            return f'Harmony: {self.chord_name}\nChord notes: {note_text}'
+            name = chord_label(self.chord, *key) if key is not None and self.active else self.chord_name
+            return f'Harmony: {name}\nChord notes: {note_text}'
         return 'Harmony: free\nChord notes: none'

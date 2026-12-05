@@ -18,7 +18,8 @@ a check run, and the two adapter rows must generate identical notes.
 Data: the 60 moments of test/button_moves_generation.py: one chord change in each of 60 pieces of
 Training-Data/giantmidi_full_w_chords_unseen_test with at least 33 notes after it, leaving out pieces with over 10 % of
 their 8-note sequences in the training data. The adapters used this split only to choose their best checkpoint; their
-frozen bases never saw it.
+frozen bases never saw it, except the combined models, which also trained on the hand-segmented files
+(giantmidi_sel_segmented_train): since 2026-12-04 the claims are also reported without the moments from those pieces.
 Method: test/button_moves_generation.py with a chord. The primer is the pianist's 128 notes before the change, encoded
 alone as in the app; then 33 notes are sampled at temperature 1 over a sliding 128-note window while an automatic player
 presses the same 33 buttons in every piece (PATTERN: 11 repeats of the same button, 11 one-step, 6 two-step and 4
@@ -34,9 +35,24 @@ direction and mean interval by move size); the share of generated notes in the h
 chord steers (with no chord pressed: the same chord's notes); and plausibility, the probability a model without buttons
 or chord (the joker of AE_style_jokerParam_tester_v2, the frozen base of the default adapters) gives the generated notes,
 with the pianist's real notes as reference.
-Size and time: 60 pieces, 33 notes, 3 conditions; about 110 s on the M1.
+Size and time: 60 pieces, 33 notes, 3 conditions; 245 s on the M1 (about 32 s per condition, the rest loading and judging).
 Run: python test/chord_button_moves.py [new checkpoint] [reference checkpoint]
 Results: test/results/chord_button_moves__<new checkpoint name>.txt, one file per evaluated model.
+Result (2026-12-01, AE_style_jokerParam_chords_clear against AE_style_jokerParam_chords, both on the style joker
+AE_style_jokerParam_tester_v2): claim 1 supported, claim 2 undecided. With the real chord held, the clear adapter's notes
+follow the button's direction on 72.1 % of moves, against 77.8 % with no chord (-5.6 points, 95 % range -8.6 to -2.8) and
+73.5 % with the light adapter (-1.3 points, range -4.0 to +1.3), while 63.6 % of its notes are in the chord against 53.1 %
+(light) and 36.2 % (no chord). See test/results/chord_button_moves__AE_style_jokerParam_chords_clear_best.txt.
+Result (2026-12-01, AE_style_combined_v2_chords, same checkpoint as reference): check run passed (adapter rows identical);
+claim 1 undecided: 92.3 % of moves follow the button with the chord held against 93.8 % with no chord (-1.5 points, range
+-3.7 to +0.8); 51.9 % of the notes in the chord against 35.6 %. Rerun 2026-12-04 with identical numbers; without the 4 moments
+from the hand-segmented files it trained on: -1.3 points (range -3.6 to +1.1, 56 moments), still undecided. See
+test/results/chord_button_moves__AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.txt.
+Result (2026-12-01, AE_style_combined_frame_v2_chords, same checkpoint as reference): check run passed; claim 1 undecided:
+97.3 % against 97.8 % (-0.5 points, range -1.9 to +0.7); 51.8 % of the notes in the chord against 38.3 %; the same button
+repeats the note 55.3 % of the time against 50.5 %. Rerun 2026-12-04 with identical numbers; without the 4 moments from the
+hand-segmented files it trained on: -0.3 points (range -1.8 to +0.9, 56 moments), still undecided. See
+test/results/chord_button_moves__AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.txt.
 """
 
 import sys
@@ -54,7 +70,7 @@ from button_control_strength import git_line, load_style_model
 from button_moves_generation import (CONTEXT, GENERATED, JUDGE, PATTERN, judge_log_probability, model_style, move_values,
                                      read_passages)
 from chord_strength_guidance import bootstrap_ci, permutation_p, require
-from chord_strength_many_chords import PIECES, SEED, TEST_PICKLE, chords_at
+from chord_strength_many_chords import PIECES, SEED, TEST_PICKLE, chords_at, outside_curated
 from chord_strength_style import ADAPTERS, load_style_checkpoint, player_buttons
 
 NEW = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / 'save_models/AE_style_jokerParam_chords_clear_best.pth'
@@ -141,6 +157,14 @@ def main() -> None:
                            f'pieces, higher in {(difference > 0).sum()}. {verdicts[-1].capitalize()}.')
     if same_checkpoint:
         verdicts[1] = f'check run (same checkpoint; adapter rows identical: {identical})'
+    # The combined models also trained on the hand-segmented files: the same claims without the moments from those pieces.
+    clean = outside_curated(data, moments)
+    clean_lines = [f'Without the {(~clean).sum()} moments whose piece is in the hand-segmented files the combined models trained on '
+                   f'({clean.sum()} moments; this matters only for combined models):']
+    for label, difference in claims:
+        low, high = bootstrap_ci(difference[clean], rng)
+        clean_lines.append(f'  {label}: {difference[clean].mean():+.1f} points, 95 % range {low:+.1f} to {high:+.1f}, '
+                           f'lower in {(difference[clean] < 0).sum()} of {clean.sum()} pieces.')
 
     rows = (('direction', 'Move of 1-4 buttons: note in its direction, %'),
             ('direction_1', 'One-step move: note in its direction, %'),
@@ -177,7 +201,7 @@ def main() -> None:
                + ', '.join(f'{condition.lower()} {judge_probability[condition]:.1f} %' for condition in CONDITIONS)
                + f'. New adapter held minus no chord: {judge_difference.mean():+.3f} nats per note, '
                f'95 % range {judge_low:+.3f} to {judge_high:+.3f}.', '',
-               *claim_lines,
+               *claim_lines, *clean_lines,
                f'Result: claim 1 {verdicts[0]}, claim 2 {verdicts[1]}.', '']
     report = '\n'.join(report)
     print(report)

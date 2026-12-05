@@ -5,7 +5,7 @@ Supported if: the 95 % range of chord held minus no chord lies below zero. Refut
 Claim 2: with the same chord held, the new adapter gives fewer different notes than the present adapter.
 Supported if: the 95 % range of new minus present lies below zero. Refuted if it reaches zero or lies above it.
 Models: two style chord adapters (AE_style_jokerParam_chords checkpoints) with the same frozen style joker, the new one as first argument and the present one as second. By default new = save_models/AE_style_jokerParam_chords_clear_best.pth (clear, trained only on chords that at least 60 % of their notes follow) and present = save_models/AE_style_jokerParam_chords_best_best.pth (previous, trained on all labelled chords of the same data). Since 2026-12-01 also the chord adapters of the combined models (AE_style_combined_chords checkpoints); a base with a single adapter takes the same path as new and present, which makes claim 2 a check run (exactly 0).
-Data: Training-Data/giantmidi_full_w_chords_unseen_test, the adapters' validation split: it chose their best checkpoints but never trained them, and the style joker never saw it. The same 60 pieces and chord changes as test/chord_strength_many_chords.py, which leaves out pieces with over 10 % of their 8-note sequences in training data.
+Data: Training-Data/giantmidi_full_w_chords_unseen_test, the adapters' validation split: it chose their best checkpoints but never trained them, and the style joker never saw it. The same 60 pieces and chord changes as test/chord_strength_many_chords.py, which leaves out pieces with over 10 % of their 8-note sequences in training data. Since 2026-12-04 the claims are also reported without the moments whose piece is in the hand-segmented files that the combined models trained on (giantmidi_sel_segmented_train, 4 of the 60).
 Method: at each chord change, the history is the pianist's 200 notes before it with the buttons the frozen encoder gives them, as in training, and the style is the piece's notes next to the passage. The real chord is pressed at the change. At notes 1, 4 and 8 of the hold (1 = the note where the chord is pressed), each of the 19 buttons is tried in turn, with the pianist's real notes and buttons before it. Pressing the chord or not is the only difference, and both adapters see the same inputs. No sampling.
 Measure: how many different notes the 19 buttons give as their most likely note, averaged over the 3 hold notes; one value per piece. Lower means more buttons repeat a note that another button gives.
 Exploratory: share of buttons whose most likely note is a chord note or has the previous note's pitch class, the chance that two neighbouring buttons play the same note when sampled at temperature 1 (as the app does), the probability given to the chord's notes, and the measure at each of the 3 hold notes.
@@ -13,6 +13,7 @@ Size and time: 60 pieces, 3 hold notes, 19 buttons, 3 conditions, 274 s on the M
 Run: python test/chord_button_repeats.py [new checkpoint] [present checkpoint]
 Results: test/results/chord_button_repeats__<new checkpoint name>.txt, one file per evaluated model.
 Result (2026-11-08, clear against previous): claim 1 refuted, claim 2 supported but tiny. Over the pianist's real notes, holding the real chord barely changes how many different notes the buttons give: 14.6 of 19 with the clear adapter against 14.8 with no chord (range -0.50 to +0.06) and 14.8 with the previous adapter. The chord moves the buttons onto chord notes (72.5 % against 50.5 % of buttons) without making them repeat. See test/results/chord_button_repeats__AE_style_jokerParam_chords_clear_best.txt.
+Result (2026-12-01, AE_style_combined_v2_chords as new and present, a check run for claim 2: exactly 0, which the script prints as refuted): claim 1 supported but small. Holding the real chord makes the 19 buttons give 14.8 different notes against 15.3 with no chord (-0.47, range -0.71 to -0.26), twice the clear adapter's -0.22 on the style joker; 73.8 % of the buttons give a chord note against 50.5 %. Rerun 2026-12-04 with identical numbers; without the 4 moments from the hand-segmented files it trained on: -0.50 (range -0.74 to -0.26, 56 moments), so the verdict holds. See test/results/chord_button_repeats__AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.txt.
 """
 
 import datetime
@@ -30,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 # The same moments as the many-chords test: its constants (200-note context, 8 notes, 60 pieces, seed) apply here too.
 from chord_strength_many_chords import (CONTEXT, NOTES, PIECES, SEED, TEST_PICKLE, choose_moments, chords_at,
-                                        overlap_per_piece, read_events)
+                                        outside_curated, overlap_per_piece, read_events)
 from chord_strength_guidance import bootstrap_ci, permutation_p, require
 from chord_strength_style import ADAPTERS, load_style_checkpoint, player_buttons, style_inputs
 from train_chords import ChordPitchSamplerDataset
@@ -125,6 +126,14 @@ def main() -> None:
         lines.append(f'{label}: {difference.mean():+.2f} different notes, 95 % range {low:+.2f} to {high:+.2f}, '
                      f'p = {permutation_p(difference, rng):.1e}, fewer in {(difference < 0).sum()} of {len(difference)} pieces, '
                      f'more in {(difference > 0).sum()}.')
+    # The combined models also trained on the hand-segmented files: the same claims without the moments from those pieces.
+    clean = outside_curated(data, moments)
+    clean_lines = [f'Without the {(~clean).sum()} moments whose piece is in the hand-segmented files the combined models trained on '
+                   f'({clean.sum()} moments; this matters only for combined models):']
+    for label, difference in claims:
+        low, high = bootstrap_ci(difference[clean], rng)
+        clean_lines.append(f'  {label}: {difference[clean].mean():+.2f} different notes, 95 % range {low:+.2f} to {high:+.2f}, '
+                           f'fewer in {(difference[clean] < 0).sum()} of {clean.sum()} pieces.')
 
     git = lambda *args: subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True).stdout.strip()
     head = (f'{"Condition":<36} {"Different notes of 19":>21} {"Chord note %":>12} {"Previous pc %":>13}'
@@ -145,7 +154,7 @@ def main() -> None:
                       f' {100 * store["chord_probability"].mean():>19.1f}')
     report += ['', f'Different notes of 19 at hold notes {HOLD_NOTES}, 1 = the note where the chord is pressed (exploratory):']
     report += [f'  {condition:<36} ' + ' '.join(f'{value:5.2f}' for value in store['different'].mean(0)) for condition, store in values.items()]
-    report += ['', *lines, f'Result: claim 1 {verdicts[0]}, claim 2 {verdicts[1]}.', '']
+    report += ['', *lines, *clean_lines, f'Result: claim 1 {verdicts[0]}, claim 2 {verdicts[1]}.', '']
     report = '\n'.join(report)
     print(report)
     with open(RESULTS, 'a', encoding='utf-8') as file:

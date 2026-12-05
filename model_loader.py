@@ -62,6 +62,9 @@ def warm_start_chord(model: D_Chord_Joker, checkpoint_path: str) -> None:
     adapter = ('decoder.chord_conditioner.', 'decoder.harm_film.', 'decoder.history_mask_embedding')
     if model.cfg.get('chord_change_enabled', False):
         adapter = ('decoder.change_conditioner.', 'decoder.change_film.')
+    if model.cfg.get('model_type') == 'AE_style_combined_plan':
+        # The plan adapter starts from a trained combined chord model: its new plan_ layers are the only ones missing.
+        adapter = ('decoder.plan_',)
     expected = {name for name in model.state_dict() if not name.startswith(adapter)}
     missing, unexpected = expected - state.keys(), state.keys() - expected
     if missing or unexpected:
@@ -809,13 +812,16 @@ def load_model(model_name='default',
                 attn_flash = True
             ),
         )
-    elif cfg['model_type'] in ('AE_style_jokerParam_chords', 'AE_style_combined_chords'):
+    elif cfg['model_type'] in ('AE_style_jokerParam_chords', 'AE_style_combined_chords', 'AE_style_combined_plan'):
         # Frozen AE_style_jokerParam plus the chord (and optional change) FiLM of D_Chord_Joker; since 2026-11-30 also
-        # on the frozen combined model (docs/2026-11-28_Combined_conditioning_training_plan.md, step 3).
+        # on the frozen combined model (docs/2026-11-28_Combined_conditioning_training_plan.md, step 3), and since
+        # 2026-12-04 the plan adapter, which reads the coming chords and keys through the same FiLM.
         combined = cfg['model_type'] == 'AE_style_combined_chords'
-        mpt_model = (AE_style_combined_chords if combined else AE_style_jokerParam_chords)(
+        plan = cfg['model_type'] == 'AE_style_combined_plan'
+        mpt_model = (AE_style_combined_plan if plan else AE_style_combined_chords if combined else AE_style_jokerParam_chords)(
             cfg = cfg,
-            decoder = (Decoder_no_dtime_style_combined_chords if combined else Decoder_no_dtime_style_jokerParam_chords)(
+            decoder = (Decoder_no_dtime_style_combined_plan if plan else Decoder_no_dtime_style_combined_chords if combined
+                       else Decoder_no_dtime_style_jokerParam_chords)(
                 max_seq_len = cfg['seq_len'],
                 dim = cfg['emb_dim'],
                 depth = cfg['num_layers'],
@@ -873,7 +879,7 @@ def load_model(model_name='default',
         mpt_model.load_state_dict(
             state, strict=cfg.get('timing_enabled', False)
             or cfg['model_type'] in ('D_Base_Joker', 'D_Tension_Joker', 'D_Chord_Joker',
-                                     'AE_style_jokerParam_chords', 'AE_style_combined_chords'))
+                                     'AE_style_jokerParam_chords', 'AE_style_combined_chords', 'AE_style_combined_plan'))
 
         if compile_mode != 'none':
             mpt_model = torch.compile(mpt_model, mode=compile_mode)

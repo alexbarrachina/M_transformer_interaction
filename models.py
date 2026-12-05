@@ -3438,7 +3438,7 @@ MODELS_PARAMETERS['AE_style_combined_v2_mixed'] = {
 MODELS_PARAMETERS['AE_style_combined_frame_v2_mixed'] = {
     **MODELS_PARAMETERS['AE_style_combined_frame_v2'],
     'description': 'AE_style_combined_frame_v2 trained on, in every batch, 12 chord-pickle and 4 hand-segmented windows',
-    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth',
+    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_mixed_best_48_eps_588_steps_0.4724_val_loss.pth',
     'dataset_curated_path': './Training-Data/giantmidi_sel_segmented_train',
     'curated_per_batch': 4,
 }
@@ -3469,6 +3469,58 @@ MODELS_PARAMETERS['AE_style_combined_frame_v2_chords'] = {
     'description': 'AE_style_combined_frame_v2_mixed (frozen) with the chord adapter of AE_style_jokerParam_chords_clear',
     'init_from_ckpt': MODELS_PARAMETERS['AE_style_combined_frame_v2_mixed']['ckpt_file_name'],
     'ckpt_file_name': './save_models/AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth',  # Best: ..._chords_best_<epoch>_eps_....pth
+}
+
+# 2026-12-01: versions A and B again, with the chord adapter trained as AE_style_jokerParam_chords instead of
+# AE_style_jokerParam_chords_clear: every chord is a target, not only the clear ones (chord_clear_min_rate off), in
+# training and in validation, so their validation scores are not comparable with the clear runs'. The schedule stays
+# at 400,000 steps, so the clear filter is the only difference (AE_style_jokerParam_chords's 500,000 came from resuming).
+# The names do not start with <clear run>_, so a resumed clear run never takes these files for its own.
+# MODEL_NAME=AE_style_combined_v2_all_chords python train_style_chords.py
+MODELS_PARAMETERS['AE_style_combined_v2_all_chords'] = {
+    **MODELS_PARAMETERS['AE_style_combined_v2_chords'],
+    'description': 'AE_style_combined_v2_mixed (frozen) with the chord adapter of AE_style_jokerParam_chords',
+    'ckpt_file_name': './save_models/AE_style_combined_v2_all_chords_best_270_eps_170730_steps_0.5467_val_loss.pth',  # Best: ..._all_chords_best_<epoch>_eps_....pth
+    'chord_clear_min_rate': 0.0,
+}
+
+# MODEL_NAME=AE_style_combined_frame_v2_all_chords python train_style_chords.py
+MODELS_PARAMETERS['AE_style_combined_frame_v2_all_chords'] = {
+    **MODELS_PARAMETERS['AE_style_combined_frame_v2_chords'],
+    'description': 'AE_style_combined_frame_v2_mixed (frozen) with the chord adapter of AE_style_jokerParam_chords',
+    'ckpt_file_name': './save_models/AE_style_combined_frame_v2_all_chords_best_183_eps_115920_steps_0.4714_val_loss',  # Best: ..._all_chords_best_<epoch>_eps_....pth
+    'chord_clear_min_rate': 0.0,
+}
+
+# 2026-12-04, the long-term plan: the model reads the coming chords and keys, so the agent's plan can lead the piece
+# without a press for every chord. The plan adapter starts from the trained chord adapter of AE_style_combined_v2_chords
+# (the user's choice) on the same frozen base, AE_style_combined_v2_mixed; its look-ahead layers start at zero. Every
+# labelled note of a window is a target, under the plan as it stood when that note was predicted: the current chord, the
+# next 3 chords and the current and next RNBert keys, with the notes until each change. The planned lengths are the real
+# ones times a factor between 1/1.5 and 1.5, and a quarter of the training windows show no future. Data: the unseen
+# pickles without the pieces the combined models also trained on (python filter_unseen_pickles.py no_curated).
+# 2026-12-05, the user's choice: two adapters, and the plan holds keys only (the pianist barely anticipates the next
+# chord, but the next key's notes rise over the 64 notes before a key change). The chord adapter of
+# AE_style_combined_v2_chords stays frozen and gets the window's real chords in half the windows; the key adapter is new
+# and starts at zero, so the untrained model is AE_style_combined_v2_chords. Every note of known key is a target. A
+# quarter of the training windows announce a wrong next key until a random note before the change (re-planned).
+# 400,000 steps, the chord adapter's schedule (inherited), since this adapter starts from zero.
+# MODEL_NAME=AE_style_combined_v2_plan python train_style_chords.py
+MODELS_PARAMETERS['AE_style_combined_v2_plan'] = {
+    **MODELS_PARAMETERS['AE_style_combined_v2_chords'],
+    'model_type': 'AE_style_combined_plan',
+    'description': 'AE_style_combined_v2_chords (frozen) with a key-plan adapter: current key, next key and notes until it',
+    'init_from_ckpt': MODELS_PARAMETERS['AE_style_combined_v2_chords']['ckpt_file_name'],
+    'ckpt_file_name': './save_models/AE_style_combined_v2_plan.pth',  # Best: ..._plan_best_<epoch>_eps_....pth
+    'dataset_train_path': './Training-Data/giantmidi_full_w_chords_unseen_no_curated_train.pickle',
+    'dataset_val_path': './Training-Data/giantmidi_full_w_chords_unseen_no_curated_test.pickle',
+    'chord_clear_min_rate': 0.0,  # windows around any labelled note
+    'chord_onset_prob': 0.0,  # no onset windows or weights: every note counts the same
+    'chord_onset_weight': 0.0,
+    'plan_timing_noise': 1.5,
+    'plan_future_dropout': 0.25,
+    'plan_chord_window_prob': 0.5,  # windows where the frozen chord adapter gets the real chords
+    'plan_replan_prob': 0.25,  # training windows that announce a wrong next key until a random note
 }
 
 

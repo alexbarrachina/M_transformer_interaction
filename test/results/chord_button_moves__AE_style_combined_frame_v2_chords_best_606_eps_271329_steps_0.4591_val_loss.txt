@@ -1,0 +1,66 @@
+################################################################
+Date: 2026-12-01 20:44  Commit: 16b3353  Uncommitted files: 5
+New adapter: AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth  Reference adapter: AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth  Frozen base: AE_style_combined_frame_v2_mixed_best_48_eps_588_steps_0.4724_val_loss.pth
+Judge without buttons or chord: AE_style_jokerParam_tester_v2, joker held  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 342 usable pieces (371 in the file), one chord change each. Primer and window 128 notes, 33 generated notes on the pattern (9, 9, 10, 11, 11, 10, 9, 9, 11, 13, 13, 11, 9, 9, 13, 13, 9, 9, 8, 7, 7, 8, 9, 11, 11, 9, 5, 5, 9, 10, 9, 9, 8), the real chord held on all of them, temperature 1, seed 1729.
+Running time: 119 s
+
+Means over pieces of the per-piece values; moves counted from the second generated note on.
+Measure                                               No chord  Reference held  New held  New held minus no chord  New minus reference
+Move of 1-4 buttons: note in its direction, %             97.8            97.3      97.3                     -0.5                 +0.0
+One-step move: note in its direction, %                   95.8            94.8      94.8                     -0.9                 +0.0
+Two-step move: note in its direction, %                  100.0           100.0     100.0                     +0.0                 +0.0
+Four-step move: note in its direction, %                 100.0           100.0     100.0                     +0.0                 +0.0
+Same button: previous note repeated, %                    50.5            55.3      55.3                     +4.8                 +0.0
+One-step move: previous note repeated, %                   4.2             5.2       5.2                     +0.9                 +0.0
+Two-step move: previous note repeated, %                   0.0             0.0       0.0                     +0.0                 +0.0
+Four-step move: previous note repeated, %                  0.0             0.0       0.0                     +0.0                 +0.0
+One-step move: same pitch class, other octave, %           0.0             0.0       0.0                     +0.0                 +0.0
+One-step move: mean interval, semitones                    2.0             2.0       2.0                     +0.0                 +0.0
+Two-step move: mean interval, semitones                    3.6             3.6       3.6                     +0.0                 +0.0
+Four-step move: mean interval, semitones                   7.2             7.2       7.2                     +0.0                 +0.0
+Generated notes in the piece's real chord, %              38.3            51.8      51.8                    +13.5                 +0.0
+
+Plausibility (exploratory): typical probability the judge gives a note, e^(mean log-probability), higher is more plausible:
+  pianist's real notes 9.9 %, no chord pressed 4.0 %, reference adapter, chord held 4.0 %, new adapter, chord held 4.0 %. New adapter held minus no chord: -0.018 nats per note, 95 % range -0.077 to +0.044.
+
+Claim 1, new adapter: chord held minus no chord: -0.5 points, 95 % range -1.9 to +0.7, p = 5.6e-01, lower in 10 of 60 pieces, higher in 13. Undecided.
+Claim 2, chord held: new minus reference adapter: +0.0 points, 95 % range +0.0 to +0.0, p = 1.0e+00, lower in 0 of 60 pieces, higher in 0. Undecided.
+Reference adapter: chord held minus no chord: -0.5 points, 95 % range -1.8 to +0.7, p = 5.5e-01, lower in 10 of 60 pieces, higher in 13. Undecided.
+Result: claim 1 undecided, claim 2 check run (same checkpoint; adapter rows identical: True).
+
+################################################################
+Date: 2026-12-04 12:57  Commit: 16b3353  Uncommitted files: 11
+New adapter: AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth  Reference adapter: AE_style_combined_frame_v2_chords_best_606_eps_271329_steps_0.4591_val_loss.pth  Frozen base: AE_style_combined_frame_v2_mixed_best_48_eps_588_steps_0.4724_val_loss.pth
+Judge without buttons or chord: AE_style_jokerParam_tester_v2, joker held  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 342 usable pieces (371 in the file), one chord change each. Primer and window 128 notes, 33 generated notes on the pattern (9, 9, 10, 11, 11, 10, 9, 9, 11, 13, 13, 11, 9, 9, 13, 13, 9, 9, 8, 7, 7, 8, 9, 11, 11, 9, 5, 5, 9, 10, 9, 9, 8), the real chord held on all of them, temperature 1, seed 1729.
+Running time: 166 s
+
+Means over pieces of the per-piece values; moves counted from the second generated note on.
+Measure                                               No chord  Reference held  New held  New held minus no chord  New minus reference
+Move of 1-4 buttons: note in its direction, %             97.8            97.3      97.3                     -0.5                 +0.0
+One-step move: note in its direction, %                   95.8            94.8      94.8                     -0.9                 +0.0
+Two-step move: note in its direction, %                  100.0           100.0     100.0                     +0.0                 +0.0
+Four-step move: note in its direction, %                 100.0           100.0     100.0                     +0.0                 +0.0
+Same button: previous note repeated, %                    50.5            55.3      55.3                     +4.8                 +0.0
+One-step move: previous note repeated, %                   4.2             5.2       5.2                     +0.9                 +0.0
+Two-step move: previous note repeated, %                   0.0             0.0       0.0                     +0.0                 +0.0
+Four-step move: previous note repeated, %                  0.0             0.0       0.0                     +0.0                 +0.0
+One-step move: same pitch class, other octave, %           0.0             0.0       0.0                     +0.0                 +0.0
+One-step move: mean interval, semitones                    2.0             2.0       2.0                     +0.0                 +0.0
+Two-step move: mean interval, semitones                    3.6             3.6       3.6                     +0.0                 +0.0
+Four-step move: mean interval, semitones                   7.2             7.2       7.2                     +0.0                 +0.0
+Generated notes in the piece's real chord, %              38.3            51.8      51.8                    +13.5                 +0.0
+
+Plausibility (exploratory): typical probability the judge gives a note, e^(mean log-probability), higher is more plausible:
+  pianist's real notes 9.9 %, no chord pressed 4.0 %, reference adapter, chord held 4.0 %, new adapter, chord held 4.0 %. New adapter held minus no chord: -0.018 nats per note, 95 % range -0.079 to +0.044.
+
+Claim 1, new adapter: chord held minus no chord: -0.5 points, 95 % range -1.9 to +0.7, p = 5.6e-01, lower in 10 of 60 pieces, higher in 13. Undecided.
+Claim 2, chord held: new minus reference adapter: +0.0 points, 95 % range +0.0 to +0.0, p = 1.0e+00, lower in 0 of 60 pieces, higher in 0. Undecided.
+Reference adapter: chord held minus no chord: -0.5 points, 95 % range -1.8 to +0.7, p = 5.5e-01, lower in 10 of 60 pieces, higher in 13. Undecided.
+Without the 4 moments whose piece is in the hand-segmented files the combined models trained on (56 moments; this matters only for combined models):
+  Claim 1, new adapter: chord held minus no chord: -0.3 points, 95 % range -1.8 to +0.9, lower in 9 of 56 pieces.
+  Claim 2, chord held: new minus reference adapter: +0.0 points, 95 % range +0.0 to +0.0, lower in 0 of 56 pieces.
+  Reference adapter: chord held minus no chord: -0.3 points, 95 % range -1.9 to +0.9, lower in 9 of 56 pieces.
+Result: claim 1 undecided, claim 2 check run (same checkpoint; adapter rows identical: True).
+

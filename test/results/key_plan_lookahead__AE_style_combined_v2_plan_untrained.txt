@@ -1,0 +1,40 @@
+################################################################
+Date: 2026-12-05 12:58  Commit: 16b3353  Uncommitted files: 20
+Key-plan model: AE_style_combined_v2_plan_untrained  Reference: AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 315 usable pieces (371 in the file), one key change each. Context 200 real notes, 32 judged notes before the change and 8 after it, real plan timing, seed 1729.
+Running time: 47 s
+
+NLL of the real notes in nats (lower = more expected). Before the change, the probability in % given to the new notes (not in the old key's scale) of the real new key and of the wrong announced key. Means over moments.
+
+No button mode
+                                    NLL before  NLL after  new key notes  wrong key notes
+Full key plan                            3.164      3.037            5.3              6.6
+Current key only                         3.164      3.037            5.3              6.6
+No key plan (frozen chord model)         3.164      3.037            5.3              6.6
+Wrong next key                           3.164      3.037            5.3              6.6
+Chords + full key plan                   3.085      2.886            5.1              6.1
+Chords + current key only                3.085      2.886            5.1              6.1
+
+Button mode
+                                    NLL before  NLL after  new key notes  wrong key notes
+Full key plan                            0.662      0.763            5.2              5.7
+Current key only                         0.662      0.763            5.2              5.7
+
+Differences per moment:
+  Main (no button): NLL before the change, full key plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 60 moments.
+  Button mode: NLL before the change, full key plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 60 moments.
+  Steering (no button): wrong key's new notes before the change, wrong plan minus current key only: +0.0000 of probability, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 60 moments.
+  Cost (no button): NLL before the change, wrong plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 60 moments.
+  Exploratory (no button): real new key's new notes before the change, full key plan minus current key only: +0.0000 of probability, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 60 moments.
+  Exploratory (no button, real chords on): NLL before the change, full key plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 60 moments.
+
+Without the 7 moments whose piece is in the hand-segmented files the frozen base trained on (53 moments):
+  Main (no button): NLL before the change, full key plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 53 moments.
+  Button mode: NLL before the change, full key plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 53 moments.
+  Steering (no button): wrong key's new notes before the change, wrong plan minus current key only: +0.0000 of probability, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 53 moments.
+  Cost (no button): NLL before the change, wrong plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 53 moments.
+  Exploratory (no button): real new key's new notes before the change, full key plan minus current key only: +0.0000 of probability, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 53 moments.
+  Exploratory (no button, real chords on): NLL before the change, full key plan minus current key only: +0.0000 nats, 95 % range +0.0000 to +0.0000, p = 1.0000, lower in 0 of 53 moments.
+
+Result: check run passed: every key plan gives exactly the same notes as no key plan, with and without chords.
+

@@ -1,0 +1,52 @@
+################################################################
+Date: 2026-12-01 20:49  Commit: 16b3353  Uncommitted files: 6
+Present: AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth  New: AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 343 usable pieces (371 in the file), one chord change each. Context 200 real notes, notes (1, 4, 8) of the hold, all 19 buttons, seed 1729.
+Running time: 274 s
+
+Columns: different most likely notes among the 19 buttons; buttons whose most likely note is a chord note, and has the
+previous note's pitch class; chance two neighbouring buttons play the same note when sampled; probability on the chord's notes.
+Means over pieces and hold notes.
+Condition                            Different notes of 19 Chord note % Previous pc % Neighbours same % Chord probability %
+No chord pressed                                     15.28         50.5          18.2              18.5                47.7
+Present adapter, real chord held                     14.81         73.8          15.2              20.9                67.8
+New adapter, real chord held                         14.81         73.8          15.2              20.9                67.8
+
+Different notes of 19 at hold notes (1, 4, 8), 1 = the note where the chord is pressed (exploratory):
+  No chord pressed                     15.25 15.18 15.40
+  Present adapter, real chord held     14.65 14.77 15.00
+  New adapter, real chord held         14.65 14.77 15.00
+
+Claim 1, new adapter: chord held minus no chord: -0.47 different notes, 95 % range -0.71 to -0.26, p = 1.0e-04, fewer in 36 of 60 pieces, more in 13.
+Claim 2, chord held: new minus present adapter: +0.00 different notes, 95 % range +0.00 to +0.00, p = 1.0e+00, fewer in 0 of 60 pieces, more in 0.
+Present adapter: chord held minus no chord: -0.47 different notes, 95 % range -0.71 to -0.25, p = 2.0e-04, fewer in 36 of 60 pieces, more in 13.
+Result: claim 1 supported, claim 2 refuted.
+
+################################################################
+Date: 2026-12-04 12:52  Commit: 16b3353  Uncommitted files: 11
+Present: AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth  New: AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 343 usable pieces (371 in the file), one chord change each. Context 200 real notes, notes (1, 4, 8) of the hold, all 19 buttons, seed 1729.
+Running time: 287 s
+
+Columns: different most likely notes among the 19 buttons; buttons whose most likely note is a chord note, and has the
+previous note's pitch class; chance two neighbouring buttons play the same note when sampled; probability on the chord's notes.
+Means over pieces and hold notes.
+Condition                            Different notes of 19 Chord note % Previous pc % Neighbours same % Chord probability %
+No chord pressed                                     15.28         50.5          18.2              18.5                47.7
+Present adapter, real chord held                     14.81         73.8          15.2              20.9                67.8
+New adapter, real chord held                         14.81         73.8          15.2              20.9                67.8
+
+Different notes of 19 at hold notes (1, 4, 8), 1 = the note where the chord is pressed (exploratory):
+  No chord pressed                     15.25 15.18 15.40
+  Present adapter, real chord held     14.65 14.77 15.00
+  New adapter, real chord held         14.65 14.77 15.00
+
+Claim 1, new adapter: chord held minus no chord: -0.47 different notes, 95 % range -0.71 to -0.26, p = 1.0e-04, fewer in 36 of 60 pieces, more in 13.
+Claim 2, chord held: new minus present adapter: +0.00 different notes, 95 % range +0.00 to +0.00, p = 1.0e+00, fewer in 0 of 60 pieces, more in 0.
+Present adapter: chord held minus no chord: -0.47 different notes, 95 % range -0.71 to -0.25, p = 2.0e-04, fewer in 36 of 60 pieces, more in 13.
+Without the 4 moments whose piece is in the hand-segmented files the combined models trained on (56 moments; this matters only for combined models):
+  Claim 1, new adapter: chord held minus no chord: -0.50 different notes, 95 % range -0.74 to -0.26, fewer in 34 of 56 pieces.
+  Claim 2, chord held: new minus present adapter: +0.00 different notes, 95 % range +0.00 to +0.00, fewer in 0 of 56 pieces.
+  Present adapter: chord held minus no chord: -0.50 different notes, 95 % range -0.74 to -0.27, fewer in 34 of 56 pieces.
+Result: claim 1 supported, claim 2 refuted.
+

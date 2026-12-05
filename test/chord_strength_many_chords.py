@@ -43,6 +43,10 @@ TEST_PICKLE = ROOT / 'Training-Data/giantmidi_full_w_chords_unseen_test.pickle'
 TRAINING_PICKLES = (ROOT / 'Training-Data/giantmidi_full_train.pickle',  # the base's training data
                     ROOT / 'Training-Data/giantmidi_full_w_chords_unseen_train.pickle')  # the adapters'
 MAX_OVERLAP = 0.1  # share of a piece's 8-note sequences allowed in those training data
+# The hand-segmented files that the combined models (AE_style_combined_*) also trained on. They are not in
+# TRAINING_PICKLES, so that the 60 moments stay the same for every model; tests of combined models also report their
+# result without the moments from these pieces (4 of the 60, found 2026-12-04).
+CURATED_TRAINING_PICKLES = (ROOT / 'Training-Data/giantmidi_sel_segmented_train.pickle',)
 PIECES = 60
 CONTEXT = 200
 NOTES = 8
@@ -56,15 +60,22 @@ def read_events(path: Path) -> np.ndarray:
     return np.asarray(Any_Pickle_File_Reader(str(path), verbose=False), dtype=np.int16)
 
 
-def overlap_per_piece(events: np.ndarray, pieces: int) -> np.ndarray:
-    """Largest share of each piece's 8-note sequences found in any of the training data."""
+def overlap_per_piece(events: np.ndarray, pieces: int, paths: tuple = TRAINING_PICKLES) -> np.ndarray:
+    """Largest share of each piece's 8-note sequences found in any of the training data in paths."""
     hashes, piece = pitch_ngrams(events)
     total = np.maximum(np.bincount(piece, minlength=pieces), 1)
     overlap = np.zeros(pieces)
-    for path in TRAINING_PICKLES:
+    for path in paths:
         known = np.unique(pitch_ngrams(read_events(path).reshape(-1, 5))[0])
         overlap = np.maximum(overlap, np.bincount(piece[np.isin(hashes, known)], minlength=pieces) / total)
     return overlap
+
+
+def outside_curated(data: ChordPitchSamplerDataset, moments: np.ndarray) -> np.ndarray:
+    """Per moment [P], True where its piece has at most MAX_OVERLAP of its 8-note sequences in CURATED_TRAINING_PICKLES."""
+    pieces_in_pickle = len(data.piece_edges) - 1
+    overlap = overlap_per_piece(read_events(TEST_PICKLE).reshape(-1, 5), pieces_in_pickle, CURATED_TRAINING_PICKLES)
+    return overlap[data.note_piece[moments]] <= MAX_OVERLAP
 
 
 def choose_moments(data: ChordPitchSamplerDataset, overlap: np.ndarray, notes: int = NOTES) -> tuple:

@@ -12,7 +12,8 @@ fully pressed: MAX_GUIDANCE): logits = control + guidance * (control - free), ra
 the chord's notes within 8 semitones of the last pitch (with Space, any note in that range).
 The pedal also scales the probability of notes further than that by 1 - pedal: released
 allows them as they are, fully pressed forbids them.
-The visualizer shows chord-note names and highlights the active pitch classes.
+The visualizer shows chord-note names and highlights the active pitch classes. The chord keys
+and the held chord show each chord's roman numeral in the primer's key.
 R resets; S saves; Escape exits. The model receives no key.
 Optional MIDI_CHORDS mappings reserve selected MIDI notes for chord controls.
 Settings are the variables at the top of the file, so it can be run from the editor.
@@ -26,7 +27,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
-from harmony.chord_joker import Chord, ChordControls
+from harmony.chord_joker import Chord, ChordControls, chord_label, key_name, tonic_key
 from midiUtils import dict_to_song, midi_to_dict, ms_SONG_to_MIDI_Converter
 from model_loader import load_model
 from models import get_model_hparams
@@ -160,10 +161,14 @@ def main() -> None:
     primer = read_primer(PRIMER_MIDI, INIT_CTX_LEN)
     controls = ChordControls(len(primer['pitch']), TOTAL_CTX_LEN, chord_bank, MIDI_CHORDS,
                              change_key='space' if cfg.get('chord_change_enabled') else None)
-    chord_legend = '  |  '.join(f'{key}: {chord.name}' for key, chord in chord_bank.items() if len(key) == 1)
-    chord_legend += '\n' + '  |  '.join(f'{key}: {chord.name}' for key, chord in chord_bank.items() if len(key) > 1)
+    music_key = tonic_key(chord_bank['1'])  # the primer's key: (tonic pitch class, minor)
+    chord_legend = key_name(*music_key) + ':  ' + '  |  '.join(
+        f'{key}: {chord_label(chord, *music_key)}' for key, chord in chord_bank.items() if len(key) == 1)
+    chord_legend += '\n' + '  |  '.join(f'{key}: {chord_label(chord, *music_key)}'
+                                        for key, chord in chord_bank.items() if len(key) > 1)
     if MIDI_CHORDS:
-        chord_legend += '\nMIDI chords: ' + '  |  '.join(f'{note}: {chord_bank[key].name}' for note, key in MIDI_CHORDS.items())
+        chord_legend += '\nMIDI chords: ' + '  |  '.join(f'{note}: {chord_label(chord_bank[key], *music_key)}'
+                                                         for note, key in MIDI_CHORDS.items())
     device = torch.device('mps' if torch.backends.mps.is_available()
                           else 'cuda' if torch.cuda.is_available() else 'cpu')
     model = load_model(MODEL_NAME, cfg=cfg, compile_mode='none').to(device).eval()
@@ -180,7 +185,7 @@ def main() -> None:
                             controls_legend=[('MIDI / return', 'joker'), ('hold space', 'change chord'),
                                              ('hold numbers', 'chords'),
                                              ('release numbers', 'free'), ('R / S', 'reset / save')],
-                            status_text=controls.status() + '\n' + chord_legend)
+                            status_text=controls.status(music_key) + '\n' + chord_legend)
     midi_event = pygame.event.custom_type()
     output = {key: list(values) for key, values in primer.items()}
     primer_length = len(primer['pitch'])
@@ -335,7 +340,7 @@ def main() -> None:
                     # A key-up may go to another app after focus changes.
                     note_off('keyboard')
                     controls.release_keyboard()
-            visualizer.status_text = controls.status() + '\n' + chord_legend
+            visualizer.status_text = controls.status(music_key) + '\n' + chord_legend
             visualizer.pedal = pedal
             visualizer.set_chord_chroma(controls.chroma.float().tolist(), controls.active)
             visualizer.draw(handle_events=False)

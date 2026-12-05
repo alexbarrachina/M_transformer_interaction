@@ -1,0 +1,37 @@
+################################################################
+Date: 2026-12-04 16:52  Commit: 16b3353  Uncommitted files: 18
+Plan model: AE_style_combined_v2_plan_untrained  Reference: AE_style_combined_v2_chords_best_691_eps_309356_steps_0.5208_val_loss.pth  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 343 usable pieces (371 in the file), one chord change each. Context 200 real notes, 8 judged notes before and after the change, real plan timing, seed 1729.
+Running time: 96 s
+
+NLL of the real notes in nats (lower = more expected); probability given to the new chord's notes in %. Means over moments.
+
+No button mode
+                                      NLL before  NLL after  new chord before  new chord after
+Full plan                                  3.168      3.102              38.1             61.1
+No future (current chord and key)          3.168      3.102              38.1             61.1
+No plan (frozen base)                      3.323      3.259              40.4             51.3
+Reference, new chord pressed               3.323      3.171              40.4             71.1
+
+Button mode
+                                      NLL before  NLL after  new chord before  new chord after
+Full plan                                  0.481      0.589              37.2             61.7
+No future (current chord and key)          0.481      0.589              37.2             61.7
+No plan (frozen base)                      0.557      0.679              38.4             54.3
+Reference, new chord pressed               0.557      0.653              38.4             68.4
+
+Differences per moment (probabilities as fractions):
+  Main (no button): NLL before the change, full plan minus no future: +0.000 nats, 95 % range +0.000 to +0.000, p = 1.0000, lower in 0 of 60 moments.
+  Button mode: NLL before the change, full plan minus no future: +0.000 nats, 95 % range +0.000 to +0.000, p = 1.0000, lower in 0 of 60 moments.
+  Steering (no button): new chord's probability after the change, full plan minus reference pressing it: -0.100 , 95 % range -0.123 to -0.077, p = 0.0000, lower in 56 of 60 moments.
+  Exploratory (no button): new chord's probability before the change, full plan minus no future: +0.000 , 95 % range +0.000 to +0.000, p = 1.0000, lower in 0 of 60 moments.
+  Exploratory: the key also changes at the chord change in 4 moments; main difference there +0.000 nats, elsewhere +0.000.
+
+Without the 4 moments whose piece is in the hand-segmented files the frozen base trained on (56 moments):
+  Main (no button): NLL before the change, full plan minus no future: +0.000 nats, 95 % range +0.000 to +0.000, p = 1.0000, lower in 0 of 56 moments.
+  Button mode: NLL before the change, full plan minus no future: +0.000 nats, 95 % range +0.000 to +0.000, p = 1.0000, lower in 0 of 56 moments.
+  Steering (no button): new chord's probability after the change, full plan minus reference pressing it: -0.098 , 95 % range -0.123 to -0.075, p = 0.0000, lower in 52 of 56 moments.
+  Exploratory (no button): new chord's probability before the change, full plan minus no future: +0.000 , 95 % range +0.000 to +0.000, p = 1.0000, lower in 0 of 56 moments.
+
+Result: check run passed: full plan minus no future is exactly 0 at every moment.
+

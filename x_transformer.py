@@ -14761,6 +14761,9 @@ class AE_style_jokerParam_chords(AE_style_jokerParam):
     the chord adapter, or the change adapter with the chord adapter frozen.
     """
 
+    # The inputs, aligned with pitch, that pitch_logits passes to the decoder (AE_style_combined_plan has its own).
+    control_keys = ('chord_chroma', 'chord_anchor_pc', 'chord_active', 'chord_change')
+
     def __init__(self, encoder: nn.Module, decoder: Decoder_no_dtime_style_jokerParam_chords,
                  style_encoder: nn.Module, cfg: Optional[Dict[str, Any]] = None):
         super().__init__(encoder, decoder, style_encoder, cfg)
@@ -14782,8 +14785,7 @@ class AE_style_jokerParam_chords(AE_style_jokerParam):
         buttons, extra_decoder_context = self._augment_buttons(buttons, note_tokens)
         decoder_context = {'pitch': note_tokens['pitch'][:, :-1], 'button': buttons,
                            **extra_decoder_context}
-        chord = {key: note_tokens[key][:, 1:] for key in
-                 ('chord_chroma', 'chord_anchor_pc', 'chord_active', 'chord_change') if key in note_tokens}
+        chord = {key: note_tokens[key][:, 1:] for key in self.control_keys if key in note_tokens}
         return self.decoder(decoder_context, style_context=style_context,
                             style_context_mask=style_mask, **chord)
 
@@ -14865,6 +14867,110 @@ class AE_style_combined_chords(AE_style_jokerParam_chords, AE_style_combined):
     In play (since 2026-12-01), gen_pitch_token and next_pitch_logits come from the chord class too: without a held
     chord it is the combined model's gen_pitch_token, and with one the combined decoder inputs
     (AE_style_combined._uncached_decoder_context) get the chord FiLM."""
+
+
+# The harmonic plan that the model reads ahead (2026-12-04, AE_style_combined_plan). Distances count notes from the
+# predicted note, in buckets 0, 1, 2, 3, 4-5, 6-8, 9-16, 17-32, 33-64 and 65+: the bucket of a distance d is
+# np.searchsorted(PLAN_DISTANCE_EDGES, d, side='right').
+# Since 2026-12-05 the plan holds keys only: the current key, the next key and the notes until it starts. The first
+# version also showed the next 3 chords and went through the chord adapter, but in the training data the pianist barely
+# plays the next chord's notes before it starts (+1.3 points on the last note), while the next key's notes rise over
+# the 64 notes before a key change. Chords now come only from the chord adapter, which stays as trained.
+PLAN_DISTANCE_EDGES = (1, 2, 3, 4, 6, 9, 17, 33, 65)
+PLAN_KEYS = ('plan_key', 'plan_key_distance')
+
+
+def plan_without_future(tokens: Dict[str, Tensor]) -> Dict[str, Tensor]:
+    """The same inputs with only the current key of the plan: no next key."""
+    key = tokens['plan_key'].clone()
+    key[..., 1] = HOME_KEY_UNKNOWN
+    return {**tokens, 'plan_key': key}
+
+
+class Decoder_no_dtime_style_combined_plan(Decoder_no_dtime_style_combined_chords):
+    """The frozen combined decoder with the frozen chord adapter and a key-plan FiLM adapter beside it (2026-12-05).
+
+    For each predicted note the key plan gives the current key and the next key with the notes until it starts. It has
+    its own encoder and FiLM (plan_film) on the chord adapter's layers; the FiLM starts at zero, so before training
+    the model is AE_style_combined_v2_chords. The key gate is the current key: notes without a key label get no key
+    modulation. The chord adapter works as before and can be on or off on any note: where both are on, their scales
+    and shifts add.
+    """
+
+    def __init__(self, *, chord_cond_dim: int = 128, **kwargs) -> None:
+        super().__init__(chord_cond_dim=chord_cond_dim, **kwargs)
+        # The chord adapter, loaded from AE_style_combined_v2_chords, stays as trained (as for the change adapter).
+        for parameter in (*self.chord_conditioner.parameters(), *self.harm_film.parameters()):
+            parameter.requires_grad_(False)
+        # Created after the base and the chord adapter were frozen, so only these train.
+        self.plan_key_emb = nn.Embedding(HOME_KEY_UNKNOWN + 1, chord_cond_dim, padding_idx=HOME_KEY_UNKNOWN)
+        self.plan_distance_emb = nn.Embedding(len(PLAN_DISTANCE_EDGES) + 1, chord_cond_dim)
+        # Input: the current key, and the next key plus its distance. Not zero-initialised: plan_film already is, and
+        # with both at zero neither would get a gradient.
+        self.plan_proj = nn.Sequential(nn.Linear(2 * chord_cond_dim, chord_cond_dim), nn.SiLU(),
+                                       nn.Linear(chord_cond_dim, chord_cond_dim))
+        self.plan_film = HarmonyFiLM(chord_cond_dim, self.emb_dim, self.harm_film.mod_inds,
+                                     self.harm_film.scale_limit, self.harm_film.shift_limit)
+
+    def forward(self, past_tokens: Dict[str, Tensor],
+                style_context: Optional[Tensor] = None,
+                style_context_mask: Optional[Tensor] = None,
+                chord_chroma: Optional[Tensor] = None,
+                chord_anchor_pc: Optional[Tensor] = None,
+                chord_active: Optional[Tensor] = None,
+                plan_key: Optional[Tensor] = None,
+                plan_key_distance: Optional[Tensor] = None,
+                **kwargs):
+        """Key plan for the predicted notes [B, T]: plan_key [B, T, 2] the current and next key (pitch class + 12 * mode,
+        HOME_KEY_UNKNOWN for none) and plan_key_distance [B, T] the bucket until the next key. The chord inputs are those
+        of the chord adapter. Without a key plan this is the combined chord model."""
+        self.plan_film.last_penalty = self.pitch_emb.weight.new_zeros(())
+        if plan_key is None:
+            return super().forward(past_tokens, style_context, style_context_mask, chord_chroma=chord_chroma,
+                                   chord_anchor_pc=chord_anchor_pc, chord_active=chord_active, **kwargs)
+        dtype = self.pitch_emb.weight.dtype
+        key_gate = (plan_key[..., 0] != HOME_KEY_UNKNOWN).unsqueeze(-1).to(dtype)  # [B, T, 1]
+        has_next_key = (plan_key[..., 1] != HOME_KEY_UNKNOWN).unsqueeze(-1).to(dtype)  # [B, T, 1]
+        next_key = self.plan_key_emb(plan_key[..., 1]) + self.plan_distance_emb(plan_key_distance) * has_next_key
+        condition = self.plan_proj(torch.cat((self.plan_key_emb(plan_key[..., 0]), next_key), dim=-1))  # [B, T, dim]
+        # Each modulation is multiplied by its own gate here, so the layers get intensity 1 everywhere.
+        table = {index: (scale * key_gate, shift * key_gate)
+                 for index, (scale, shift) in self.plan_film(condition, key_gate).items()}
+        if chord_active is not None:
+            # The chord adapter's table, as in Decoder_no_dtime_style_jokerParam_chords.forward.
+            chord_gate = chord_active.unsqueeze(-1).to(dtype)
+            chord_table = self.harm_film(self.chord_conditioner(chord_chroma, chord_anchor_pc), chord_gate)
+            table = {index: (scale + chord_table[index][0] * chord_gate, shift + chord_table[index][1] * chord_gate)
+                     for index, (scale, shift) in table.items()}
+        # The chord class's forward would build its own table: the combined decoder applies this one.
+        return Decoder_no_dtime_style_combined.forward(self, past_tokens, style_context, style_context_mask,
+                                                       film_table=table, film_intensity=torch.ones_like(key_gate),
+                                                       **kwargs)
+
+
+class AE_style_combined_plan(AE_style_combined_chords):
+    """AE_style_combined_chords with the key plan of Decoder_no_dtime_style_combined_plan (2026-12-05).
+
+    The key plan (PLAN_KEYS) and the chord inputs are aligned with pitch [B, T+1] and describe the target notes. Every
+    note whose current key is known trains the key adapter, with or without a chord. Play with a plan (gen_pitch_token)
+    is not written yet.
+    """
+
+    control_keys = AE_style_jokerParam_chords.control_keys + PLAN_KEYS
+
+    def forward(self, note_tokens: Dict[str, Tensor]) -> Tuple[Dict[str, Tensor], Tensor]:
+        # D_Chord_Joker's loss and FiLM penalty, with the notes of known key in place of the held chord.
+        logits = self.pitch_logits(note_tokens)
+        labels = note_tokens['pitch'][:, 1:]
+        weights = ((note_tokens['plan_key'][:, 1:, 0] != HOME_KEY_UNKNOWN) & (labels != self.ignore_index)).float()
+        count = weights.sum().clamp_min(1.0)
+        ce = F.cross_entropy(logits.transpose(1, 2), labels, ignore_index=self.ignore_index, reduction='none')
+        reconstruction = (ce * weights).sum() / count
+        penalty = self.decoder.plan_film.last_penalty if self.training else reconstruction.new_zeros(())
+        losses = {'loss_recons': reconstruction, 'loss_film_reg': penalty,
+                  'loss_total': reconstruction + float(self.cfg.get('loss_film_reg', 0.01)) * penalty}
+        accuracy = ((logits.argmax(-1) == labels) * weights).sum() / count
+        return losses, accuracy
 
 
 class ChordPlanner(nn.Module):
