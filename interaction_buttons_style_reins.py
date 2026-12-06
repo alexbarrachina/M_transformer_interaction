@@ -37,6 +37,7 @@
 
 
 import time
+import datetime
 import sys
 from tkinter.constants import FALSE
 import fluidsynth
@@ -160,6 +161,7 @@ style_prompt_midi_paths: List[str] = [
     sample_midi_path4,  # key r
     sample_midi_path5,  # key t
 ]
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_buttons_style_reins'
 
 # Reins key per primer, (tonic pc, minor): Bach and Chopin from the titles, the others
@@ -441,10 +443,11 @@ def save_performance():
   # generate a midi file from generated pitches
   song_d = dict_to_song(context)
 
-  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = output_midi_name,
+  stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = stamped_path,
                                                             timings_multiplier=1
                                                             )
-  print("saved performance")
+  print("saved performance", stamped_path + '.mid')
 
 def reset_context():
     global i

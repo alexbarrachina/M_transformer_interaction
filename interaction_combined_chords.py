@@ -39,6 +39,7 @@
 
 
 import time
+import datetime
 import sys
 import fluidsynth
 import os
@@ -118,7 +119,7 @@ else:
 # AE_style_combined_v2_chords
 # AE_style_combined_v2_all_chords
 # A chord preset's ckpt_file_name is its last checkpoint; CHECKPOINT_PATH can point to its best one.
-model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_v2_all_chords')
+model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_frame_v2_chords')
 cfg = get_model_hparams(model_name)
 if os.environ.get('CHECKPOINT_PATH'):
     cfg['ckpt_file_name'] = os.environ['CHECKPOINT_PATH']
@@ -145,6 +146,7 @@ style_prompt_midi_paths: List[str] = [
     sample_midi_path4,  # key F4
     sample_midi_path5,  # key F5
 ]
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_combined_chords'
 
 # FIXED_CHORDS of interaction_1_button_chords.py follows this order (path5 is the same Satie piece).
@@ -415,16 +417,17 @@ def save_performance():
   # generate a midi file from generated pitches
   song_d = dict_to_song(context)
 
-  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = output_midi_name,
+  stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = stamped_path,
                                                             timings_multiplier=1
                                                             )
-  save_chord_log()
-  print("saved performance")
+  save_chord_log(stamped_path)
+  print("saved performance", stamped_path + '.mid')
 
-def save_chord_log():
+def save_chord_log(stamped_path):
   # As in interaction_buttons_style_chords.py: one line per chord change; times are seconds since the first generated
   # note (the saved MIDI's time 0), so a chord pressed before that note has a negative time.
-  with open(output_midi_name + '_chords.txt', 'w') as f:
+  with open(stamped_path + '_chords.txt', 'w') as f:
     f.write("time_s\tnotes_before\tchord\n")
     for t, notes_before, name in list(chord_log):
       f.write(f"{t - gen_start_time:.3f}\t{notes_before}\t{name or 'free'}\n")

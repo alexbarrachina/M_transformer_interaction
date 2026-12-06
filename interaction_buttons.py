@@ -20,6 +20,7 @@
 
 
 import time
+import datetime
 import sys
 import fluidsynth
 import os
@@ -78,6 +79,7 @@ model.eval()
 #sample_midi_path = './samples/Bach_Prelude_and_Fugue_in_C_major.mid'
 #sample_midi_path = './samples/clairTester_to_end.midi'
 sample_midi_path = './samples/Chopin_Nocturnes_Op9No1_In_B_Flat_Minor.mid'
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_performance'
 
 # Audible primer preview: only the tail of the context (model + visualizer still use full CTX_LEN).
@@ -193,10 +195,11 @@ def save_performance():
   # generate a midi file from generated pitches
   song_d = dict_to_song(context)
 
-  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = output_midi_name,
+  stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = stamped_path,
                                                             timings_multiplier=1
                                                             )
-  print("saved performance")
+  print("saved performance", stamped_path + '.mid')
 
 def reset_context():
     global i

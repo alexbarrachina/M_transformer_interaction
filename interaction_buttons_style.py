@@ -26,6 +26,7 @@
 
 
 import time
+import datetime
 import sys
 from tkinter.constants import FALSE
 import fluidsynth
@@ -120,6 +121,7 @@ style_prompt_midi_paths: List[str] = [
     sample_midi_path4,  # key 4
     sample_midi_path5,  # key 5
 ]
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_buttons_style'
 
 # Tonic (pitch class) per primer, as in interaction_buttons_style_tonic_shift.py: Bach and Chopin
@@ -364,16 +366,17 @@ def save_performance():
   # generate a midi file from generated pitches
   song_d = dict_to_song(context)
 
-  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = output_midi_name,
+  stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = stamped_path,
                                                             timings_multiplier=1
                                                             )
-  save_chord_log()
-  print("saved performance")
+  save_chord_log(stamped_path)
+  print("saved performance", stamped_path + '.mid')
 
-def save_chord_log():
+def save_chord_log(stamped_path):
   # Same file as interaction_buttons_style_chords.py. This app has no chord keys, so the chord table
   # (time_s, notes_before, chord) stays empty and only its header is kept, for the same reader.
-  with open(output_midi_name + '_chords.txt', 'w') as f:
+  with open(stamped_path + '_chords.txt', 'w') as f:
     f.write("time_s\tnotes_before\tchord\n")
     # Button of every generated note, aligned with the saved MIDI's notes (model.joker_button_idx = Joker note).
     f.write("buttons\t" + ' '.join(map(str, b[CTX_LEN:CTX_LEN + i])) + "\n")

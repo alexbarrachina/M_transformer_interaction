@@ -23,6 +23,7 @@
 
 
 import time
+import datetime
 import sys
 import fluidsynth
 import atexit
@@ -59,6 +60,7 @@ HARMONY_PANEL_WIDTH = 650
 
 _PC_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/tension_test_performance'
 
 device = torch.device('cpu')
@@ -170,8 +172,9 @@ def save_performance() -> None:
         return
     context = {'dtime': list(recorded_dtimes), 'pitch': list(recorded_pitches), 'dur': list(recorded_durs)}
     song_d = dict_to_song(context)
-    ms_SONG_to_MIDI_Converter(song_d, output_file_name=output_midi_name, timings_multiplier=1)
-    print("saved performance")
+    stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+    ms_SONG_to_MIDI_Converter(song_d, output_file_name=stamped_path, timings_multiplier=1)
+    print("saved performance", stamped_path + '.mid')
 
 
 def reset_tension() -> None:

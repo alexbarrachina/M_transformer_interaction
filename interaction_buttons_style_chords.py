@@ -28,6 +28,7 @@
 
 
 import time
+import datetime
 import sys
 from tkinter.constants import FALSE
 import fluidsynth
@@ -141,6 +142,7 @@ style_prompt_midi_paths: List[str] = [
     sample_midi_path4,  # key r
     sample_midi_path5,  # key t
 ]
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_buttons_style'
 
 # Audible primer preview: only the tail of the context (model + visualizer still use full CTX_LEN).
@@ -376,16 +378,17 @@ def save_performance():
   # generate a midi file from generated pitches
   song_d = dict_to_song(context)
 
-  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = output_midi_name,
+  stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+  detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name = stamped_path,
                                                             timings_multiplier=1
                                                             )
-  save_chord_log()
-  print("saved performance")
+  save_chord_log(stamped_path)
+  print("saved performance", stamped_path + '.mid')
 
-def save_chord_log():
+def save_chord_log(stamped_path):
   # One line per chord change; times are seconds since the first generated note (the saved MIDI's time 0),
   # so a chord pressed before that note has a negative time. 'notes_before' = generated notes already played.
-  with open(output_midi_name + '_chords.txt', 'w') as f:
+  with open(stamped_path + '_chords.txt', 'w') as f:
     f.write("time_s\tnotes_before\tchord\n")
     for t, notes_before, name in list(chord_log):
       f.write(f"{t - gen_start_time:.3f}\t{notes_before}\t{name or 'free'}\n")

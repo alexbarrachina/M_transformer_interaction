@@ -27,6 +27,7 @@
 
 
 import time
+import datetime
 import sys
 import fluidsynth
 import os
@@ -115,6 +116,7 @@ style_prompt_midi_paths: List[str] = [
     sample_midi_path1, sample_midi_path2, sample_midi_path3,
     sample_midi_path4, sample_midi_path5,
 ]
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_performance'
 
 PRIMER_PLAYBACK_LAST_N = 40
@@ -279,8 +281,9 @@ def save_performance():
         'dur': dict_output_tokens['dur'][CTX_LEN:CTX_LEN + i],
     }
     song_d = dict_to_song(context)
-    ms_SONG_to_MIDI_Converter(song_d, output_file_name=output_midi_name, timings_multiplier=1)
-    print("saved performance")
+    stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+    ms_SONG_to_MIDI_Converter(song_d, output_file_name=stamped_path, timings_multiplier=1)
+    print("saved performance", stamped_path + '.mid')
 
 
 def reset_context():

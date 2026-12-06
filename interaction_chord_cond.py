@@ -21,6 +21,7 @@
 
 
 import time
+import datetime
 import sys
 import fluidsynth
 import os
@@ -98,6 +99,7 @@ model.eval()
 sample_midi_path = './samples/Bach_Prelude_and_Fugue_in G_minor.mid'
 #sample_midi_path = './samples/Chopin_Nocturnes_Op9No1_In_B_Flat_Minor.mid'
 sample_midi_path2 = './samples/clara.mid'
+# Base path; save_performance appends _YYYYMMDD_HHMMSS before .mid (its logs share the stamp)
 output_midi_name = './out/interactive_performance'
 
 CTX_LEN = 128 # num notes in context. tokens = CTX_LENGTH * 3
@@ -173,9 +175,10 @@ def save_performance():
     }
 
     song_d = dict_to_song(context)
-    detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name=output_midi_name,
+    stamped_path = output_midi_name + '_' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+    detailed_stats = ms_SONG_to_MIDI_Converter(song_d, output_file_name=stamped_path,
                                                 timings_multiplier=2)
-    print("saved performance")
+    print("saved performance", stamped_path + '.mid')
 
 def reset_context(dict_input):
     global i
