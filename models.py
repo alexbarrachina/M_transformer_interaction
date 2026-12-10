@@ -3511,7 +3511,7 @@ MODELS_PARAMETERS['AE_style_combined_v2_plan'] = {
     'model_type': 'AE_style_combined_plan',
     'description': 'AE_style_combined_v2_chords (frozen) with a key-plan adapter: current key, next key and notes until it',
     'init_from_ckpt': MODELS_PARAMETERS['AE_style_combined_v2_chords']['ckpt_file_name'],
-    'ckpt_file_name': './save_models/AE_style_combined_v2_plan.pth',  # Best: ..._plan_best_<epoch>_eps_....pth
+    'ckpt_file_name': './save_models/AE_style_combined_v2_plan_best_558_eps_333723_steps_0.6239_val_loss.pth',  # Best: ..._plan_best_<epoch>_eps_....pth
     'dataset_train_path': './Training-Data/giantmidi_full_w_chords_unseen_no_curated_train.pickle',
     'dataset_val_path': './Training-Data/giantmidi_full_w_chords_unseen_no_curated_test.pickle',
     'chord_clear_min_rate': 0.0,  # windows around any labelled note

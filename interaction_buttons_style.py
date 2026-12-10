@@ -91,6 +91,7 @@ else:
 ''' MODEL '''
 
 #model_name = 'AE_style_jokerParam_v1' #AE_style_v1 #AE_style_tester_tonic_v1
+# AE_style_tester_v2
 # AE_style_jokerParam_dtime_tester_v1
 # AE_style_tester_frame_v2
 model_name = os.environ.get('MODEL_NAME', 'AE_style_tester_v2')
@@ -110,8 +111,8 @@ sample_midi_path3 = './samples/Chopin_Nocturnes_Op9No1_In_B_Flat_Minor.mid'
 sample_midi_path4 = './samples/Scott_Cyril_Lotus_Land.mid'
 sample_midi_path5 = './samples/Satie_Gymnopedie_No1_no_melody.midi'
 
-sample_midi_path_init = sample_midi_path1
-STYLE_IDX_INIT = 1
+sample_midi_path_init = sample_midi_path2
+STYLE_IDX_INIT = 2
 
 # Style prompts for keys 1, 2, 3 — set each path to a different MIDI to transfer style on-the-fly.
 style_prompt_midi_paths: List[str] = [
@@ -150,7 +151,7 @@ TONIC_DOWN_KEY, TONIC_UP_KEY = 'h', 'k'
 TONIC_KEYS_TEXT = 'H/K tonic'
 
 # Audible primer preview: only the tail of the context (model + visualizer still use full CTX_LEN).
-PRIMER_PLAYBACK_LAST_N = 40
+PRIMER_PLAYBACK_LAST_N = 1
 # >1.0 shortens wall-clock waits during play_primer (musical spacing unchanged in tokens).
 PRIMER_PLAYBACK_SPEED = 1
 

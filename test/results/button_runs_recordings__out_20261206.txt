@@ -1,0 +1,28 @@
+################################################################
+Date: 2026-12-06 13:01  Commit: 9b6a3bb  Uncommitted files: 7
+Recordings, notes and SHA-256 of .mid and _chords.txt:
+  AE_style_combined_frame_v2_chords_20261206_114553      43 notes  c728954a87ea f3863ba59350
+  AE_style_combined_frame_v2_chords_20261206_114739      77 notes  6f56100b3a9a 16727ec279ce
+  AE_style_tester_frame_v2_20261206_120040              166 notes  0c0fd6ec2b53 b9cfd4a02612
+  AE_style_tester_frame_v2_20261206_120123               19 notes  a9800d7b3bd5 fb007a7d2d66
+  AE_style_combined_v2_chords_20261206_115615           153 notes  c3606e79af09 2dbae5e7fa26
+  AE_style_tester_v2_20261206_120329                    142 notes  34002ac9aa4f 43ec9edeefd3
+
+One-step button moves, pooled per model; % of the moves of the row.
+Model                                Register   Moves Number   With  Repeat  Against
+AE_style_combined_frame_v2_chords    below 12   down       2    100       0        0
+AE_style_combined_frame_v2_chords    below 12   up        21     95       5        0
+AE_style_combined_frame_v2_chords    top 12-18  up        38     61       5       34
+AE_style_combined_v2_chords          below 12   down      14     93       7        0
+AE_style_combined_v2_chords          below 12   up        20     90       5        5
+AE_style_combined_v2_chords          top 12-18  down      28     71      21        7
+AE_style_combined_v2_chords          top 12-18  up        20     85      15        0
+AE_style_tester_frame_v2             below 12   down      15     87       0       13
+AE_style_tester_frame_v2             below 12   up        27     96       0        4
+AE_style_tester_frame_v2             top 12-18  down      36     69       0       31
+AE_style_tester_frame_v2             top 12-18  up        40     72       5       22
+AE_style_tester_v2                   below 12   down      22    100       0        0
+AE_style_tester_v2                   below 12   up        21    100       0        0
+AE_style_tester_v2                   top 12-18  down      24     83      17        0
+AE_style_tester_v2                   top 12-18  up        21    100       0        0
+

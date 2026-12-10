@@ -1,0 +1,40 @@
+################################################################
+Date: 2026-12-06 13:10  Commit: 9b6a3bb  Uncommitted files: 11
+Reference: AE_style_tester_frame_v2 (AE_style_tester_frame_v2_best_308_eps_2163_steps_0.4553_val_loss.pth)
+New: AE_style_tester_v2 (AE_style_tester_v2_150_eps_1057_steps_0.6277_loss_0.8724_acc.pth)  Device: mps
+Data: giantmidi_full_w_chords_unseen_test.pickle, 60 of the 342 usable pieces (371 in the file), one chord change each, seed 1729. Primer and window 128 notes, 25 presses, temperature 1, no chord pressed. Runs for 19 buttons: top 12 13 14 15 16 17 18 17 16 15 14 13 12 13 14 15 16 17 18 17 16 15 14 13 12; middle 6 7 8 9 10 11 12 11 10 9 8 7 6 7 8 9 10 11 12 11 10 9 8 7 6; bottom 0 1 2 3 4 5 6 5 4 3 2 1 0 1 2 3 4 5 6 5 4 3 2 1 0.
+Running time: 160 s
+
+Generated runs: means over passages of the share of one-step moves, in %. "Against": the note goes the other
+way from the button; "repeat": the note equals the previous one; "with": the note goes the button's way.
+Run and moves                   Reference against  repeat   with    New against  repeat   with
+top run, up                                  11.4     4.0   84.6            2.6     2.1   95.3
+top run, down                                19.7     3.9   76.4            5.0    14.0   81.0
+top run, both                                15.6     4.0   80.5            3.8     8.1   88.1
+middle run, up                                0.0     2.9   97.1            1.2     1.4   97.4
+middle run, down                              0.6     1.7   97.8            2.5     4.4   93.1
+middle run, both                              0.3     2.3   97.4            1.9     2.9   95.2
+bottom run, up                               10.4     6.1   83.5            1.9     7.2   90.8
+bottom run, down                             10.0     2.9   87.1            1.7     2.5   95.8
+bottom run, both                             10.2     4.5   85.3            1.8     4.9   93.3
+
+Exploratory, cause: the same shares in the buttons each model's encoder gives the 60 real passages (its
+decoder's training buttons), pooled over the consecutive note pairs whose buttons differ by one; register of
+the lower button. Pairs: number of such pairs.
+Register and moves              Reference pairs  against  repeat   with    New pairs  against  repeat   with
+top, up                                     220      7.3     0.9   91.8           54      1.9     0.0   98.1
+top, down                                   241      8.3     1.2   90.5           48      8.3     8.3   83.3
+middle, up                                  240      0.4     1.7   97.9          347      1.2     1.7   97.1
+middle, down                                273      0.0     0.4   99.6          502      0.8     3.8   95.4
+bottom, up                                   95      5.3     1.1   93.7          230      0.9     3.5   95.7
+bottom, down                                156      0.6     0.0   99.4          295      0.0     0.7   99.3
+
+Claim 1, new model: against the button, top run minus middle run: +1.9 points, 95 % range +0.6 to +3.3, p = 5.2e-03 (against 0), higher in 28 of 60 passages, lower in 11. Refuted (limit +5).
+  Exploratory, the same for the reference model: +15.3 points; new minus reference -13.3, 95 % range -17.5 to -9.2.
+Claim 2, new model: repeats on the top run, descending minus ascending: +11.9 points, 95 % range +8.2 to +16.0, p = 5.0e-05 (against 0), higher in 37 of 60 passages, lower in 2. Supported (limit +5).
+  Exploratory, the same for the reference model: -0.1 points; new minus reference +12.1, 95 % range +7.5 to +16.9.
+Without the 4 moments whose piece is in the hand-segmented files the combined models trained on (56 moments; this matters only for combined models):
+  Claim 1, new model: +1.9 points, 95 % range +0.6 to +3.3.
+  Claim 2, new model: +11.2 points, 95 % range +7.6 to +15.0.
+Result: claim 1 refuted, claim 2 supported.
+

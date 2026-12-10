@@ -119,7 +119,7 @@ else:
 # AE_style_combined_v2_chords
 # AE_style_combined_v2_all_chords
 # A chord preset's ckpt_file_name is its last checkpoint; CHECKPOINT_PATH can point to its best one.
-model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_frame_v2_chords')
+model_name = os.environ.get('MODEL_NAME', 'AE_style_combined_v2_chords')
 cfg = get_model_hparams(model_name)
 if os.environ.get('CHECKPOINT_PATH'):
     cfg['ckpt_file_name'] = os.environ['CHECKPOINT_PATH']
@@ -135,8 +135,8 @@ sample_midi_path3 = './samples/Chopin_Nocturnes_Op9No1_In_B_Flat_Minor.mid'
 sample_midi_path4 = './samples/Scott_Cyril_Lotus_Land.mid'
 sample_midi_path5 = './samples/Satie_Gymnopedie_No1_no_melody.midi'
 
-sample_midi_path_init = sample_midi_path3
-STYLE_IDX_INIT = 3
+sample_midi_path_init = sample_midi_path1
+STYLE_IDX_INIT = 1
 
 # Style prompts for keys F1-F5 — set each path to a different MIDI to transfer style on-the-fly.
 style_prompt_midi_paths: List[str] = [

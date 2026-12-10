@@ -70,6 +70,7 @@ It uses its own 60 moments, one key change in each of 60 pieces of the same test
 | `button_future_leak.py` | Do the buttons carry the notes that come after them, so that the decoder follows them worse in play, where a press knows only the notes already played? | Presets, as above | Probability given to the pianist's real next note with the whole passage encoded together minus with the primer encoded alone and buttons knowing only the past, new minus reference | 52 s |
 | `button_run_drift.py` | When a player's rising runs never reach the top button, does the pitch climb from run to run? | Presets, as above | Rise of the highest note from the first 2 to the last 2 of 6 generated runs stopping at button 11, new minus reference; cause: the same model with the runs stretched to buttons 0-18 | 149 s |
 | `button_register_push.py` | When the player stays on the three highest buttons (16-18), does the register rise steadily by about an octave every 12 to 15 presses, and fall at the same rate on the three lowest (0-2)? | Presets, as above | Push of the new model: slope of 24 generated pitches with the top (or bottom) buttons minus with the middle buttons 8-10, in semitones per press; target 0.8 to 1.0; the reference model's push is exploratory | 69 s |
+| `button_runs_shape.py` | When the player runs up and down one button at a time, does the note go against the button's direction more often on the top buttons (12-18) than in the middle (6-12), and do descending steps on the top buttons repeat the note more than ascending ones? | Presets of base style models, style jokers and combined chord models (`AE_style_combined_chords`, played with no chord) | Share of one-step moves whose note goes against the button, top run minus middle run; share of one-step moves that repeat the note on the top run, descending minus ascending; limit +5 points each. Cause (exploratory): the same shares in the encoder's buttons for real music | 160-181 s |
 
 `button_control_strength.py` encodes the whole passage together, as in training, so buttons that know the coming notes raise its measure; `button_future_leak.py` measures by how much.
 
@@ -102,10 +103,10 @@ It uses its own 60 moments, one key change in each of 60 pieces of the same test
 
 | Model type | Tests |
 |---|---|
-| Base style model (`AE_style_*` preset: buttons and style, no joker) | `button_control_strength`, `button_future_leak`, `button_repeat_same_button`, `button_moves_generation`, `button_run_drift`, `button_register_push`, `button_map_chromatic`, `button_map_compression`, `align_tonic_button_7` |
-| Style joker (`AE_style_jokerParam_*` preset) | The same nine; `button_control_strength` adds the no-button reference |
+| Base style model (`AE_style_*` preset: buttons and style, no joker) | `button_control_strength`, `button_future_leak`, `button_repeat_same_button`, `button_moves_generation`, `button_run_drift`, `button_register_push`, `button_runs_shape`, `button_map_chromatic`, `button_map_compression`, `align_tonic_button_7` |
+| Style joker (`AE_style_jokerParam_*` preset) | The same ten; `button_control_strength` adds the no-button reference |
 | Style chord adapter (`AE_style_jokerParam_chords` checkpoint) | `chord_button_repeats`, `chord_button_moves`, `chord_strength_style`, `button_repeat_neighbour_labels` (its frozen style joker) |
-| Combined chord adapter (`AE_style_combined_chords` checkpoint) | `chord_button_moves`, `chord_button_repeats` (the same path as new and present) |
+| Combined chord adapter (`AE_style_combined_chords` checkpoint) | `chord_button_moves`, `chord_button_repeats` (the same path as new and present), `button_runs_shape` (its preset, no chord) |
 | Combined key-plan adapter (`AE_style_combined_plan` checkpoint) | `key_plan_lookahead` |
 | Style change adapter (`AE_style_jokerParam_change` checkpoint) | `chord_change_style` |
 | Chord adapter of the base joker (`D_Chord_Joker` checkpoint) | `chord_strength_many_chords`, `chord_strength_guidance`, `chord_change` (change checkpoints) |
@@ -138,6 +139,7 @@ These scripts are not behaviour tests and are not run on every new model.
   - `style_button_pattern_repeats.py`: does the recording's button pattern repeat the previous note on a changed button, over 60 pieces?
   - `style_button_pattern_chopin.py`: does the app's Chopin primer explain the repeats of that recording?
   - `button_repeats_recordings.py`: do the repeats heard in six recordings come from the buttons the models were trained with?
+  - `button_runs_recordings.py`: in the six recordings of 2026-12-06, where do one-step button moves go against the button or repeat the note, by register and direction? Counts only, no model.
 - `generation/` writes MIDI (and for two of them listening pages and control checks) to listen to, in `test/results/<script>__<model>/`; it measures nothing that is compared between models: `1_oracle_control_stream.py`, `1_oracle_control_stream_9_tests.py`, `automatic_button_gen.py`, `automatic_inference_harm.py`, `automatic_inference_harmony.py`, `automatic_inference_melody.py`, `test_base_joker.py`, `eval_chord_joker.py`, `eval_style_chord_joker.py`.
 - `code_checks/` checks that the code is correct (shapes, masks, short training runs), not how a model behaves: `python test/code_checks/test_style_joker_param.py`, `test_train_style_joker.py`, `test_timing.py`.
 
